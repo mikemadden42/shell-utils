@@ -347,6 +347,26 @@ The bundles keep upstream's `.tar` names but are gzip-compressed, so unpack
 them with `tar -xzf`. It needs `curl`, `jq` and `openssl`, and honours the
 installer's `PERPLEXITY_SETUP_HOST` and `PERPLEXITY_CHANNEL`.
 
+## OpenCode CLI packages
+
+`download-opencode.bash` mirrors every OpenCode CLI (`opencode`) build into
+`opencode-<version>/`, the way the official installer fetches one: as the
+per-platform `@opencode/cli-<target>` package tarball from the npm registry.
+The targets come from the main package's `optionalDependencies`, and each
+tarball is verified against the SHA-512 integrity the registry publishes:
+
+```bash
+./download-opencode.bash          # latest
+./download-opencode.bash 2.6.5    # a specific release
+```
+
+`latest` is resolved through `opencode.ai/update/api/latest/cli/npm`, as the
+installer does. The targets include Linux `-musl` builds and `-baseline` builds
+for x64 CPUs without AVX2, and each `.tgz` holds only `package/bin/opencode`.
+OpenCode 1.x and older were published under other package names, which this
+does not handle. It needs `curl`, `jq`, `base64` and a SHA-512 tool, and honours
+`OPENCODE_VERSION` and, like the installer, `NPM_CONFIG_REGISTRY`.
+
 ## Copilot CLI and Qwen Code archives
 
 `download-copilot.bash` mirrors every `copilot-*` standalone build a GitHub
