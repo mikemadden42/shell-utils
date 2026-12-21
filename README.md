@@ -244,6 +244,27 @@ The manifests only describe the latest release, so it takes no arguments:
 or `jq`. A manifest that is not valid JSON is reported as malformed and
 skipped, where the bash script stops on the `jq` error.
 
+## Antigravity desktop app builds
+
+`download-antigravity-desktop.bash` mirrors the Antigravity desktop app for
+every platform into `antigravity-desktop-<version>/`. It reads the same
+`latest-<arch>-<os>.yml` manifests the app's own updater does, verifies each
+download against the manifest's SHA512 and size, and writes a
+`SHA512SUMS.txt`. Like the CLI script it only sees the latest release, so it
+takes no arguments:
+
+```bash
+./download-antigravity-desktop.bash
+```
+
+Those manifests list the update payloads rather than every installer the
+download page links: the macOS `.zip` holding the `.app` rather than the
+`.dmg`, the Linux `.AppImage` rather than the `.tar.gz`, and the Windows `.exe`
+installer. They are the only builds with published checksums. There is no
+manifest for the arm64 Linux AppImage yet, so that platform is reported and
+skipped. It needs `curl`, `base64` and a SHA512 tool, but not `jq`, and honours
+`ANTIGRAVITY_DESKTOP_BASE_URL`.
+
 ## Copilot CLI and Qwen Code archives
 
 `download-copilot.bash` mirrors every `copilot-*` standalone build a GitHub
