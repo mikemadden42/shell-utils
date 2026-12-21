@@ -482,6 +482,31 @@ existing file is kept when its digest matches.
 It needs `curl` and `jq`. Set `GITHUB_TOKEN` to raise the GitHub API rate
 limit, and `BUN_RELEASE_API_URL` to point it at a mirror.
 
+## Go releases
+
+`download-go.bash` downloads a Go release from [go.dev/dl](https://go.dev/dl/)
+into `go<version>/`, verifying each file against the SHA256 and size the
+download page's JSON index (`?mode=json`) publishes:
+
+```bash
+./download-go.bash                 # newest stable: macOS, Linux, Windows (amd64 and arm64) and source
+./download-go.bash --all           # every file of the release
+./download-go.bash 1.26.12         # a specific release (go1.26.12 also works)
+./download-go.bash --all 1.26.12
+```
+
+By default it takes the `.tar.gz` or `.zip` archives and the `.pkg` or `.msi`
+installers for macOS, Linux and Windows on amd64 and arm64, plus the source
+tarball: 11 files, about 700 MiB. `--all` adds every other platform the release
+publishes, the BSDs, AIX, illumos, Plan 9, Solaris and the remaining Linux
+architectures, about 2.9 GiB. A pinned version is looked up in the full index
+(`&include=all`), so older releases work too; note that Go 1.21 and later name
+their first release with a `.0` (`go1.22.0`, not `go1.22`). Files keep Go's own
+names and come from `dl.google.com/go`.
+
+It needs `curl`, `jq` and a SHA256 tool, and honours `GO_DL_INDEX_URL` and
+`GO_DOWNLOAD_BASE`.
+
 ## Days since a date
 
 `diff-days.bash` prints the whole days between today and the date set in
