@@ -270,6 +270,31 @@ checksum.
 It needs `curl`, `base64`, `gzip` and a SHA512 tool, but not `jq`, and honours
 `ANTIGRAVITY_DESKTOP_BASE_URL`.
 
+## Perplexity CLI bundles
+
+`download-perplexity.bash` mirrors the Perplexity CLI (`perplexity`) bundle for
+every platform a release publishes into `perplexity-<version>/`, checking each
+against its signed size and SHA256 and writing a `SHA256SUMS.txt`:
+
+```bash
+./download-perplexity.bash           # the production channel
+./download-perplexity.bash testing   # another channel
+```
+
+The official `install.sh` only bootstraps a versioned installer, which holds
+the bundle digests for every platform. This makes the installer's own checks
+without running it: it resolves the channel's current publication, verifies
+the installer against the ECDSA release key pinned from `install.sh`, then
+verifies the installer's signed `perplexity-bundles-v1` statement before
+trusting any digest. When Perplexity rotates that key, the script says so;
+copy the new one from `install.sh` into `RELEASE_KEYS`.
+
+Every platform's bundle is signed, but the Windows bundles answer 403 (the CLI
+officially supports only macOS and Linux), so those are reported and skipped.
+The bundles keep upstream's `.tar` names but are gzip-compressed, so unpack
+them with `tar -xzf`. It needs `curl`, `jq` and `openssl`, and honours the
+installer's `PERPLEXITY_SETUP_HOST` and `PERPLEXITY_CHANNEL`.
+
 ## Copilot CLI and Qwen Code archives
 
 `download-copilot.bash` mirrors every `copilot-*` standalone build a GitHub
