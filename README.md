@@ -204,6 +204,37 @@ It needs no `curl`, checksum tool or MD5 tool: `HTTP::Tiny`, `Digest::SHA` and
 through where it answers curl's with a 403, so the derivation above is needed
 less often; it is kept for when the challenge does catch it.
 
+## ChatGPT desktop app
+
+`download-chatgpt-desktop.bash` mirrors the ChatGPT desktop app (the
+Codex-based app that replaced ChatGPT Classic) for macOS and Linux into
+`chatgpt-desktop-<version>/`, writing a `SHA256SUMS.txt`. The feeds only
+describe the latest release, so it takes no arguments:
+
+```bash
+./download-chatgpt-desktop.bash
+```
+
+It reads the same feeds the app's updater and the package managers do, so
+every artifact is checked against published metadata:
+
+| Artifact                       | Source                                            | Check                       |
+|--------------------------------|---------------------------------------------------|-----------------------------|
+| macOS arm64 and x64 `.zip`     | Sparkle appcasts                                  | Ed25519 signature, length   |
+| Linux amd64 and arm64 `.deb`   | apt `Release`, then the SHA256-checked `Packages` | SHA256, size                |
+| Linux x86_64 and aarch64 `.rpm`| `repomd.xml`, then the SHA256-checked `primary.xml` | SHA256, size              |
+
+The Sparkle signature is checked against the `SUPublicEDKey` pinned from the
+app's `Info.plist`; if OpenAI rotates it, verification fails until the script
+is updated. The repositories' GPG signatures are not checked, so the Linux
+chain rests on HTTPS. The download page's `.dmg` files are left out, since they
+sit at fixed "latest" URLs with no version or checksum and the `.zip` carries
+the same app, and so is Windows, which ships only through the Microsoft Store.
+
+It needs `curl`, `zstd` (for the rpm metadata) and OpenSSL 3: macOS's
+`/usr/bin/openssl` is LibreSSL, which cannot verify Ed25519, and the script
+says so up front. It honours `CHATGPT_DESKTOP_BASE_URL`.
+
 ## Kimi Code and Muse binaries
 
 `download-kimi.bash` mirrors the Kimi Code CLI binary for every platform its
