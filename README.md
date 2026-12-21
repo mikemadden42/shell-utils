@@ -301,6 +301,27 @@ checksum.
 It needs `curl`, `base64`, `gzip` and a SHA512 tool, but not `jq`, and honours
 `ANTIGRAVITY_DESKTOP_BASE_URL`.
 
+## Antigravity IDE builds
+
+`download-antigravity-ide.bash` mirrors the standalone Antigravity IDE (the VS
+Code-based editor, separate from the desktop app) for every platform into
+`antigravity-ide-<version>/`. It asks the IDE's own VS Code-style update API
+(`/api/update/<platform>/stable/latest`) for each platform, verifies each
+download against the SHA256 it returns, and writes a `SHA256SUMS.txt`. The API
+only has a stable channel and only describes its latest release, so it takes no
+arguments:
+
+```bash
+./download-antigravity-ide.bash
+```
+
+Those are the update payloads: the macOS `.zip` holding the `.app` rather than
+the download page's `.dmg`, which has no published checksum, the Linux
+`.tar.gz`, and the Windows per-user `.exe` installer. The API's
+`productVersion` is the VS Code base, so the IDE's own version is read from
+the release directory in the artifact URLs. It needs `curl`, `jq` and a SHA256
+tool, and honours `ANTIGRAVITY_IDE_BASE_URL`.
+
 ## Perplexity CLI bundles
 
 `download-perplexity.bash` mirrors the Perplexity CLI (`perplexity`) bundle for
