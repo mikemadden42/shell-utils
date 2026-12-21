@@ -257,12 +257,17 @@ takes no arguments:
 ./download-antigravity-desktop.bash
 ```
 
-Those manifests list the update payloads rather than every installer the
-download page links: the macOS `.zip` holding the `.app` rather than the
-`.dmg`, the Linux `.AppImage` rather than the `.tar.gz`, and the Windows `.exe`
-installer. They are the only builds with published checksums. There is no
-manifest for the arm64 Linux AppImage yet, so that platform is reported and
-skipped. It needs `curl`, `base64` and a SHA512 tool, but not `jq`, and honours
+Those manifests list the update payloads, the only builds with published
+checksums: the macOS `.zip` holding the `.app`, the x64 Linux `.AppImage`, and
+the Windows `.exe` installer. The Linux `.tar.gz` builds the download page links
+and the arm64 `.AppImage` sit in the same release directory but no manifest
+lists them, so they are mirrored too, checked only against the size the server
+reports and, for the tarballs, by decompressing them. Their entries in
+`SHA512SUMS.txt` are this mirror's own record, not an upstream attestation. The
+macOS `.dmg` is left out, since the `.zip` carries the same app with a
+checksum.
+
+It needs `curl`, `base64`, `gzip` and a SHA512 tool, but not `jq`, and honours
 `ANTIGRAVITY_DESKTOP_BASE_URL`.
 
 ## Copilot CLI and Qwen Code archives

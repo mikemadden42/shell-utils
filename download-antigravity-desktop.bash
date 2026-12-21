@@ -7,10 +7,13 @@ set -euo pipefail
 # SHA512 and size. This walks every platform manifest and downloads each
 # artifact into antigravity-desktop-<version>/, verifying it against both.
 #
-# Those artifacts are the update payloads, not every installer the download
-# page links: the macOS .zip (the .app, not the .dmg), the Linux .AppImage (not
-# the .tar.gz), and the Windows .exe installer. They are the only builds with
-# published checksums; the download page's .dmg and .tar.gz have none.
+# Those artifacts are the update payloads: the macOS .zip (the .app, not the
+# .dmg), the x64 Linux .AppImage, and the Windows .exe installer. The download
+# page's Linux .tar.gz builds and the arm64 .AppImage sit next to them in the
+# same release directory but are listed in no manifest, so they are mirrored
+# too, checked only against the size the server reports (and, for the
+# tarballs, by decompressing them). The macOS .dmg is left out: the .zip
+# carries the same app with a published checksum.
 #
 # The manifests only ever describe the current latest release, so this always
 # mirrors latest.
@@ -22,9 +25,9 @@ BASE_URL="${ANTIGRAVITY_DESKTOP_BASE_URL:-https://antigravity-hub-auto-updater-9
 # latest-<process.arch>, to which electron-updater appends -mac or -linux, and
 # the app appends -win on Windows.
 #
-# arm64-linux 404s today: the arm64 AppImage is published, but the app only
-# updates itself from an AppImage and no manifest lists that one. It is listed
-# anyway so that it gets mirrored once a manifest appears.
+# arm64-linux 404s today; its AppImage is picked up from EXTRAS below instead.
+# It is listed anyway so that a manifest, once one appears, supplies the
+# checksum.
 PLATFORMS=(
 	arm64-mac
 	x64-mac
@@ -34,7 +37,15 @@ PLATFORMS=(
 	arm64-win
 )
 
-for required in curl base64 od; do
+# Builds no manifest lists, as "<platform> <path under the release directory>".
+# One is skipped when a manifest already supplied that file with a checksum.
+EXTRAS=(
+	"x64-linux linux-x64/Antigravity.tar.gz"
+	"arm64-linux linux-arm/Antigravity.tar.gz"
+	"arm64-linux linux-arm/Antigravity.AppImage"
+)
+
+for required in curl base64 od gzip; do
 	command -v "$required" >/dev/null ||
 		{
 			echo "Error: required command not found: ${required}" >&2
@@ -68,6 +79,19 @@ sha512_of() {
 	fi
 }
 
+size_of() {
+	wc -c <"$1" | tr -d ' '
+}
+
+# The only check available for a build without a checksum beyond its size: a
+# tarball must decompress cleanly. An AppImage has no such test.
+intact() {
+	case "$1" in
+	*.tar.gz) gzip -t "$1" 2>/dev/null ;;
+	*) return 0 ;;
+	esac
+}
+
 # electron-updater manifests carry the SHA512 base64-encoded; sha512sum and
 # SHA512SUMS.txt use hex.
 base64_to_hex() {
@@ -90,8 +114,17 @@ manifest_files() {
 	' <<<"$1"
 }
 
+listed() {
+	local seen
+	for seen in "${files[@]}"; do
+		[[ $seen == "$1" ]] && return 0
+	done
+	return 1
+}
+
 # Resolve every manifest first so the output directory can be named for the
-# version before any large download starts.
+# version before any large download starts. An empty digest marks a build
+# with no upstream checksum.
 VERSION=""
 plats=() urls=() digests=() sizes=() files=()
 echo "Fetching manifests from ${BASE_URL}..."
@@ -141,12 +174,10 @@ for platform in "${PLATFORMS[@]}"; do
 		*) ext="" ;;
 		esac
 		file="antigravity-desktop-${VERSION}-${platform}${ext}"
-		for seen in "${files[@]}"; do
-			if [[ $seen == "$file" ]]; then
-				echo "  [${platform}] second ${ext:-artifact} listed, skipping ${url##*/}"
-				continue 2
-			fi
-		done
+		if listed "$file"; then
+			echo "  [${platform}] second ${ext:-artifact} listed, skipping ${url##*/}"
+			continue
+		fi
 
 		plats+=("$platform")
 		urls+=("$url")
@@ -160,6 +191,39 @@ if [[ -z $VERSION ]]; then
 	echo "Error: no usable manifests found." >&2
 	exit 1
 fi
+
+# Every manifest URL is <release>/<platform dir>/<file>, and the release
+# directory is named <version>-<build id>.
+release_url="${urls[0]%/*}"
+release_url="${release_url%/*}"
+if [[ $release_url != https://* || ${release_url##*/} != "${VERSION}-"* ]]; then
+	echo "Error: unexpected artifact URL ${urls[0]}." >&2
+	exit 1
+fi
+
+for extra in "${EXTRAS[@]}"; do
+	read -r platform path <<<"$extra"
+	name="${path##*/}"
+	file="antigravity-desktop-${VERSION}-${platform}.${name#*.}"
+	listed "$file" && continue
+	url="$release_url/$path"
+	if ! headers="$(curl -fsSIL --connect-timeout 10 --max-time 30 "$url" 2>/dev/null)"; then
+		echo "  [${platform}] ${name} unavailable, skipping"
+		continue
+	fi
+	# With redirects there is one header block per hop; the last is the file's.
+	size="$(tr -d '\r' <<<"$headers" | awk 'tolower($1) == "content-length:" { n = $2 } END { print n }')"
+	if [[ ! $size =~ ^[0-9]+$ ]]; then
+		echo "Error: no size reported for ${url}." >&2
+		exit 1
+	fi
+
+	plats+=("$platform")
+	urls+=("$url")
+	digests+=("")
+	sizes+=("$size")
+	files+=("$file")
+done
 
 echo "Version ${VERSION} (${#files[@]} artifacts)"
 
@@ -177,10 +241,21 @@ for i in "${!files[@]}"; do
 	size="${sizes[i]}"
 	echo "[${plats[i]}] ${file} ($((size / 1048576)) MiB)"
 
-	# Skip only when the existing file already matches the advertised digest.
-	if [[ -f $file && "$(sha512_of "$file")" == "$digest" ]]; then
+	# Skip only when the existing file already matches the advertised digest,
+	# or, without one, the advertised size and the integrity check.
+	complete=0
+	if [[ ! -f $file ]]; then
+		:
+	elif [[ -n $digest ]]; then
+		if [[ "$(sha512_of "$file")" == "$digest" ]]; then
+			complete=1
+		fi
+	elif [[ "$(size_of "$file")" == "$size" ]] && intact "$file"; then
+		complete=1
+	fi
+	if ((complete)); then
 		echo "  already complete, skipping"
-		printf '%s  %s\n' "$digest" "$file" >>"$sums_file"
+		printf '%s  %s\n' "$(sha512_of "$file")" "$file" >>"$sums_file"
 		continue
 	fi
 
@@ -189,22 +264,32 @@ for i in "${!files[@]}"; do
 		--retry 3 --retry-delay 2 --connect-timeout 15 \
 		"$url" -o "$file"
 
-	actual_size="$(wc -c <"$file" | tr -d ' ')"
+	actual_size="$(size_of "$file")"
 	if [[ $actual_size != "$size" ]]; then
 		echo "Error: size mismatch for ${file}: expected ${size}, got ${actual_size}." >&2
 		echo "  delete the file and re-run to download it fresh." >&2
 		exit 1
 	fi
 	actual="$(sha512_of "$file")"
-	if [[ $actual != "$digest" ]]; then
-		echo "Error: checksum mismatch for ${file}" >&2
-		echo "  expected ${digest}" >&2
-		echo "  actual   ${actual}" >&2
+	if [[ -n $digest ]]; then
+		if [[ $actual != "$digest" ]]; then
+			echo "Error: checksum mismatch for ${file}" >&2
+			echo "  expected ${digest}" >&2
+			echo "  actual   ${actual}" >&2
+			echo "  delete the file and re-run to download it fresh." >&2
+			exit 1
+		fi
+		echo "  verified sha512"
+	elif ! intact "$file"; then
+		echo "Error: ${file} does not decompress cleanly." >&2
 		echo "  delete the file and re-run to download it fresh." >&2
 		exit 1
+	elif [[ $file == *.tar.gz ]]; then
+		echo "  size matched and gzip test passed; no upstream checksum to verify"
+	else
+		echo "  size matched; no upstream checksum to verify"
 	fi
-	echo "  verified sha512"
-	printf '%s  %s\n' "$digest" "$file" >>"$sums_file"
+	printf '%s  %s\n' "$actual" "$file" >>"$sums_file"
 done
 
 echo
