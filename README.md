@@ -394,6 +394,30 @@ archives, so the zip check always runs, where the bash script skips it when
 directory, so the port also checks that the directory and its end records
 agree with the entries it read.
 
+## Cursor IDE installers
+
+`download-cursor-ide.bash` mirrors every Cursor IDE installer the download page
+offers into `cursor-ide-<version>/`: the macOS `.dmg` for arm64, x64 and
+universal, the Windows system and per-user installers for x64 and arm64, and
+the Linux AppImage, `.deb` and `.rpm` for x64 and arm64. It asks the page's own
+`cursor.com/api/download` for each platform:
+
+```bash
+./download-cursor-ide.bash                             # the stable track
+CURSOR_RELEASE_TRACK=latest ./download-cursor-ide.bash
+```
+
+Cursor publishes no checksums, so each download is checked against its length
+and its S3 ETag, the MD5 of its upload parts' MD5s; the part size is found by
+trying each one that gives the ETag's part count. That catches truncation and
+corruption but not substitution, so the `sha256sums.txt` it writes is this
+mirror's own record, as with `download-cursor.bash`.
+
+The API serves some macOS and Windows installers under `GrokBuild-` names.
+They are byte-identical to the `Cursor-` files (same length and ETag), so files
+are saved under `cursor-ide-<version>-<platform>` names either way. It needs
+`curl`, `jq`, `openssl` and `dd`, and honours `CURSOR_DOWNLOAD_API`.
+
 ## Bun releases
 
 `download-bun.bash` downloads the latest stable Bun release zip from GitHub
