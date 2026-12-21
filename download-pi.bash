@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Mirrors the pi coding agent ("pi") standalone builds. Each GitHub release
+# publishes a pi-<os>-<arch> archive per platform and a SHA256SUMS covering
+# them. This downloads every platform archive into pi-<version>/ and verifies
+# each against that file. GitHub also records its own SHA256 digest for every
+# release asset, so when the API answers, each SHA256SUMS entry is checked
+# against it too.
+#
+# The release also ships the source tarball and the package.json and lock file
+# its npm install uses; those are listed in SHA256SUMS but not mirrored here.
+#
+# pi moved from badlogic/pi-mono to earendil-works/pi; the old npm package
+# (@mariozechner/pi-coding-agent) stopped at 0.73.1.
+#
+# Usage: download-pi.bash [VERSION]   (VERSION defaults to latest)
+
+REPO="${PI_REPO:-earendil-works/pi}"
+REPO_URL="https://github.com/${REPO}"
+API_URL="https://api.github.com/repos/${REPO}"
+VERSION_INPUT="${1:-${PI_VERSION:-latest}}"
+
+for required in curl jq; do
+	command -v "$required" >/dev/null ||
+		{
+			echo "Error: required command not found: ${required}" >&2
+			exit 1
+		}
+done
+
+if command -v sha256sum >/dev/null; then
+	sha256=(sha256sum)
+elif command -v shasum >/dev/null; then
+	sha256=(shasum -a 256)
+else
+	echo "Error: sha256sum or shasum is required." >&2
+	exit 1
+fi
+
+fail() {
+	echo "Error: $*" >&2
+	exit 1
+}
+
+sha256_of() {
+	local out
+	out="$("${sha256[@]}" "$1")" || return 1
+	printf '%s' "${out%% *}"
+}
+
+# Resolve the release tag. /releases/latest redirects to /releases/tag/<tag>,
+# which avoids the GitHub API and its unauthenticated rate limit.
+if [[ $VERSION_INPUT == latest ]]; then
+	echo "Resolving latest release from ${REPO_URL}..."
+	effective="$(curl -fsSL -o /dev/null -w '%{url_effective}' \
+		--connect-timeout 10 --max-time 30 "${REPO_URL}/releases/latest")"
+	tag="${effective##*/tag/}"
+	if [[ $tag == "$effective" || -z $tag ]]; then
+		fail "could not resolve the latest tag from '${effective}'."
+	fi
+else
+	tag="v${VERSION_INPUT#v}"
+fi
+
+VERSION="${tag#v}"
+if [[ ! $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]]; then
+	fail "invalid version '${VERSION_INPUT}' (tag '${tag}')."
+fi
+
+base="${REPO_URL}/releases/download/${tag}"
+
+echo "Fetching SHA256SUMS for ${tag}..."
+sums="$(curl -fsSL --connect-timeout 10 --max-time 30 "${base}/SHA256SUMS")" ||
+	fail "could not fetch SHA256SUMS for ${tag}."
+# curl 8.14 can exit 0 on an HTTP error when retrying; an empty body is that.
+[[ -n $sums ]] || fail "SHA256SUMS for ${tag} is empty or missing."
+
+# GitHub's own digests, as "<name> <sha256>" lines. A cross-check only: the
+# mirror still runs, on SHA256SUMS alone, when the API is unavailable.
+github_digests=""
+if release="$(curl -fsSL --connect-timeout 10 --max-time 30 "${API_URL}/releases/tags/${tag}" 2>/dev/null)"; then
+	github_digests="$(jq -r '.assets[]? | select(.digest? // "" | startswith("sha256:")) | "\(.name) \(.digest[7:])"' <<<"$release" 2>/dev/null || true)"
+fi
+if [[ -z $github_digests ]]; then
+	echo "  GitHub API unavailable; checking against SHA256SUMS only"
+fi
+
+# SHA256SUMS drives the mirror: the pi-<os>-<arch>.<ext> lines are the builds.
+names=() digests=() files=()
+while read -r digest name; do
+	name="${name#\*}"
+	[[ $name =~ ^pi-[a-z]+-[a-z0-9]+\.(tar\.gz|zip)$ ]] || continue
+	[[ $digest =~ ^[0-9a-f]{64}$ ]] || fail "bad sha256 for ${name} in SHA256SUMS."
+	if [[ -n $github_digests ]]; then
+		recorded="$(awk -v n="$name" '$1 == n { print $2 }' <<<"$github_digests")"
+		if [[ $recorded != "$digest" ]]; then
+			fail "SHA256SUMS and GitHub disagree on ${name} (${digest} vs ${recorded:-none})."
+		fi
+	fi
+	platform="${name#pi-}"
+	names+=("$name")
+	digests+=("$digest")
+	files+=("pi-${VERSION}-${platform}")
+done <<<"$sums"
+
+[[ ${#names[@]} -gt 0 ]] || fail "SHA256SUMS for ${tag} lists no platform builds."
+
+echo "Version ${VERSION} (${#names[@]} builds)"
+
+outdir="pi-${VERSION}"
+mkdir -p "$outdir"
+cd "$outdir"
+
+sums_file="pi-${VERSION}-SHA256SUMS.txt"
+: >"$sums_file"
+
+for i in "${!names[@]}"; do
+	file="${files[i]}"
+	digest="${digests[i]}"
+	echo "${file}"
+
+	# Skip only when the existing file already matches the published digest.
+	if [[ -f $file && "$(sha256_of "$file")" == "$digest" ]]; then
+		echo "  already complete, skipping"
+		printf '%s  %s\n' "$digest" "$file" >>"$sums_file"
+		continue
+	fi
+
+	curl -fL --progress-bar -C - -R \
+		--proto '=https' --proto-redir '=https' --tlsv1.2 --max-redirs 5 \
+		--retry 3 --retry-delay 2 --connect-timeout 15 \
+		"${base}/${names[i]}" -o "$file"
+	# curl 8.14 exits 0 when --retry meets an HTTP error it does not retry,
+	# leaving no file behind.
+	[[ -f $file ]] || fail "download of ${file} failed."
+
+	actual="$(sha256_of "$file")"
+	if [[ $actual != "$digest" ]]; then
+		echo "Error: checksum mismatch for ${file}" >&2
+		echo "  expected ${digest}" >&2
+		echo "  actual   ${actual}" >&2
+		echo "  delete the file and re-run to download it fresh." >&2
+		exit 1
+	fi
+	echo "  verified sha256"
+	printf '%s  %s\n' "$digest" "$file" >>"$sums_file"
+done
+
+echo
+echo "SHA256 sums written to ${outdir}/${sums_file}"
+cat "$sums_file"

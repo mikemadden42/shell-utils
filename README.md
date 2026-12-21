@@ -367,6 +367,29 @@ OpenCode 1.x and older were published under other package names, which this
 does not handle. It needs `curl`, `jq`, `base64` and a SHA-512 tool, and honours
 `OPENCODE_VERSION` and, like the installer, `NPM_CONFIG_REGISTRY`.
 
+## pi coding agent builds
+
+`download-pi.bash` mirrors every pi coding agent (`pi`) standalone build a
+GitHub release publishes, the `pi-<os>-<arch>` archives for macOS, Linux and
+Windows on arm64 and x64, into `pi-<version>/`, verifying each against the
+release's `SHA256SUMS`:
+
+```bash
+./download-pi.bash          # latest
+./download-pi.bash 1.9.1    # a specific release
+```
+
+Like `download-copilot.bash`, it resolves `latest` from where
+`/releases/latest` redirects rather than through the rate-limited API. It does
+make one API call, to check each `SHA256SUMS` entry against the digest GitHub
+records for that asset, and stops if they disagree; when the API is unavailable
+it says so and relies on `SHA256SUMS` alone. The source tarball and the npm
+install `package*.json` files are not mirrored.
+
+pi moved from `badlogic/pi-mono` to `earendil-works/pi`, and the old npm package
+(`@mariozechner/pi-coding-agent`) stopped at 0.73.1. It needs `curl`, `jq` and
+a SHA256 tool, and honours `PI_VERSION` and `PI_REPO`.
+
 ## Copilot CLI and Qwen Code archives
 
 `download-copilot.bash` mirrors every `copilot-*` standalone build a GitHub
