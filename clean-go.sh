@@ -1,4 +1,5 @@
 #!/bin/sh
+set -eu
 
 command -v go >/dev/null || {
 	echo "Error: required command not found: go" >&2

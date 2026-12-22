@@ -1,4 +1,5 @@
 #!/bin/sh
+set -eu
 
 # Prints the 20 commands used most often, from a shell history file: the one
 # given as an argument, else $HISTFILE, else ~/.zsh_history or

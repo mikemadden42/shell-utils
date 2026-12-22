@@ -1,4 +1,5 @@
 #!/bin/sh
+set -eu
 
 if ! command -v apt >/dev/null; then
 	echo "Error: this script needs Debian or Ubuntu (apt not found)." >&2

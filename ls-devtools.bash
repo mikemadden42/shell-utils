@@ -1,4 +1,5 @@
 #!/bin/bash
+set -euo pipefail
 
 SYSTEM=$(uname -s)
 
@@ -9,6 +10,10 @@ else
 fi
 
 for i in $TOOLS; do
-	$i --version 2>&1
+	if command -v "$i" >/dev/null; then
+		"$i" --version 2>&1 || true
+	else
+		echo "$i: not installed"
+	fi
 	echo
 done >~/devtools.txt

@@ -1,4 +1,5 @@
 #!/bin/bash
+set -euo pipefail
 
 # Replace with your desired date in the past (YYYY-MM-DD format)
 past_date="2020-07-06"

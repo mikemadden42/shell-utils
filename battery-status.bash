@@ -1,4 +1,5 @@
 #!/bin/bash
+set -euo pipefail
 
 if [ "$(uname -s)" != Linux ]; then
 	echo "Error: this script only runs on Linux." >&2
@@ -6,6 +7,17 @@ if [ "$(uname -s)" != Linux ]; then
 fi
 
 POWER_SUPPLY_DIR="/sys/class/power_supply"
+
+# Prints a sysfs attribute, or $2 when it is missing or cannot be read (some
+# drivers list attributes whose reads fail).
+read_attr() {
+	local value
+	if [ -f "$1" ] && value=$(cat "$1" 2>/dev/null); then
+		printf '%s' "$value"
+	else
+		printf '%s' "$2"
+	fi
+}
 
 if [ ! -d "$POWER_SUPPLY_DIR" ]; then
 	echo "Error: Power supply directory not found."
@@ -24,25 +36,13 @@ for bat_path in "$POWER_SUPPLY_DIR"/BAT*; do
 
 		# --- Basic Stats ---
 		# Cycle Count
-		if [ -f "$bat_path/cycle_count" ]; then
-			cycle_count=$(cat "$bat_path/cycle_count")
-		else
-			cycle_count="N/A"
-		fi
+		cycle_count=$(read_attr "$bat_path/cycle_count" N/A)
 
 		# Capacity % (Current charge level)
-		if [ -f "$bat_path/capacity" ]; then
-			capacity=$(cat "$bat_path/capacity")
-		else
-			capacity="N/A"
-		fi
+		capacity=$(read_attr "$bat_path/capacity" N/A)
 
 		# Status
-		if [ -f "$bat_path/status" ]; then
-			status=$(cat "$bat_path/status")
-		else
-			status="Unknown"
-		fi
+		status=$(read_attr "$bat_path/status" Unknown)
 
 		# --- Health Calculation ---
 		# Some drivers use 'energy', others use 'charge'. We check both.
@@ -51,20 +51,21 @@ for bat_path in "$POWER_SUPPLY_DIR"/BAT*; do
 
 		# Check for current maximum capacity
 		if [ -f "$bat_path/energy_full" ]; then
-			current_max=$(cat "$bat_path/energy_full")
+			current_max=$(read_attr "$bat_path/energy_full" 0)
 		elif [ -f "$bat_path/charge_full" ]; then
-			current_max=$(cat "$bat_path/charge_full")
+			current_max=$(read_attr "$bat_path/charge_full" 0)
 		fi
 
 		# Check for original design capacity
 		if [ -f "$bat_path/energy_full_design" ]; then
-			design_max=$(cat "$bat_path/energy_full_design")
+			design_max=$(read_attr "$bat_path/energy_full_design" 0)
 		elif [ -f "$bat_path/charge_full_design" ]; then
-			design_max=$(cat "$bat_path/charge_full_design")
+			design_max=$(read_attr "$bat_path/charge_full_design" 0)
 		fi
 
 		# Calculate Health Percentage
-		if [ "$design_max" -gt 0 ] && [ "$current_max" -gt 0 ]; then
+		if [[ $design_max =~ ^[0-9]+$ && $current_max =~ ^[0-9]+$ ]] &&
+			((design_max > 0 && current_max > 0)); then
 			# Using awk for floating point division to get 2 decimal places
 			health_percent=$(awk "BEGIN {printf \"%.2f\", ($current_max / $design_max) * 100}")
 		else

@@ -1,4 +1,5 @@
 #!/bin/sh
+set -eu
 
 # Reads a CD from /dev/sr0 into <name>.bin and <name>.toc.
 
@@ -17,7 +18,7 @@ if [ ! -e /dev/sr0 ]; then
 	exit 1
 fi
 
-if [ "$1" = "" ]; then
+if [ -z "${1-}" ]; then
 	echo "usage: $0 <name>"
 	exit 1
 fi

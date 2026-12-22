@@ -1,4 +1,5 @@
 #!/bin/sh
+set -eu
 
 # Sets the macOS output volume, 0 to 100.
 
@@ -12,7 +13,7 @@ command -v osascript >/dev/null || {
 	exit 1
 }
 
-case "$1" in
+case "${1-}" in
 '' | *[!0-9]*)
 	echo "usage: $0 <0-100>" >&2
 	exit 1

@@ -546,9 +546,9 @@ and exiting non-zero for an invalid date.
 Perl 5.34 port with the same output and files that hashes with the core
 `Digest::SHA` module instead of `sha256sum`. Names holding a backslash, newline
 or carriage return are escaped the way GNU `sha256sum` does it, so
-`sha256sum -c` reads them back. A file that cannot be read is reported and
-leaves no `.sha256`, where the shell script leaves an empty one that later runs
-then skip.
+`sha256sum -c` reads them back. In both, a file that cannot be read is
+reported, leaves no `.sha256` (so a later run tries it again), and makes the
+script exit non-zero.
 
 ## Installers and setup
 

@@ -1,4 +1,5 @@
 #!/bin/sh
+set -eu
 
 # Define directories
 directories="Desktop Documents Downloads Movies Music Pictures"
@@ -8,11 +9,17 @@ for d in $directories; do
 	# Check if the directory exists
 	if [ -d "$d" ]; then
 		# Remove specific files
-		[ -f "$d/desktop.ini" ] && rm "$d/desktop.ini"
+		if [ -f "$d/desktop.ini" ]; then
+			rm "$d/desktop.ini"
+		fi
 		# Remove specific directories
-		[ -d "$d/\$RECYCLE.BIN" ] && rm -rf "$d/\$RECYCLE.BIN"
+		if [ -d "$d/\$RECYCLE.BIN" ]; then
+			rm -rf "$d/\$RECYCLE.BIN"
+		fi
 	fi
 done
 
 # Remove a specific file, if it exists
-[ -f "Desktop/Windows 11" ] && unlink "Desktop/Windows 11"
+if [ -f "Desktop/Windows 11" ]; then
+	unlink "Desktop/Windows 11"
+fi

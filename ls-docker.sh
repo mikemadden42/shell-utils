@@ -1,4 +1,5 @@
 #!/bin/sh
+set -eu
 
 # Records the Docker and Compose versions in ~/docker.txt. Compose v2 is the
 # "docker compose" plugin; the standalone v1 docker-compose is included only
@@ -11,7 +12,8 @@ command -v docker >/dev/null || {
 {
 	docker --version 2>&1
 	echo
-	docker compose version 2>&1
+	# Recorded either way: without the plugin this writes its error instead.
+	docker compose version 2>&1 || true
 	echo
 	if command -v docker-compose >/dev/null; then
 		docker-compose --version 2>&1

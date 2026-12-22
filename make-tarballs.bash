@@ -1,4 +1,5 @@
 #!/bin/bash
+set -euo pipefail
 
 # Makes ~/<name>.tar.gz of each directory in the current directory, with
 # spaces in the name turned into dashes. An existing tarball is never

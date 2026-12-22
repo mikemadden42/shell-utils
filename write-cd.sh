@@ -1,4 +1,5 @@
 #!/bin/sh
+set -eu
 
 if [ "$(uname -s)" != Linux ]; then
 	echo "Error: this script only runs on Linux." >&2
@@ -15,7 +16,7 @@ if [ ! -e /dev/sr0 ]; then
 	exit 1
 fi
 
-if [ "$1" = "" ]; then
+if [ -z "${1-}" ]; then
 	echo "usage: $0 <filename.toc>"
 	exit 1
 fi

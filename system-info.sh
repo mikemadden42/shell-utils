@@ -1,4 +1,5 @@
 #!/bin/sh
+set -eu
 
 if [ "$(uname -s)" != Linux ]; then
 	echo "Error: this script only runs on Linux." >&2

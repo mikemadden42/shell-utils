@@ -1,4 +1,5 @@
 #!/bin/sh
+set -eu
 
 command -v git >/dev/null || {
 	echo "Error: required command not found: git" >&2

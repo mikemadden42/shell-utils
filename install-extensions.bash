@@ -1,4 +1,5 @@
 #!/bin/bash
+set -euo pipefail
 
 # Array of extensions to install
 extensions=(

@@ -1,4 +1,7 @@
 #!/bin/bash
+# Not -e: tar exits 1 when files change while it reads them, which is normal
+# on a live home directory, so its status is checked by hand below, as are
+# the other steps that matter.
 set -uo pipefail
 
 # Archives the invoking user's home directory.
@@ -59,8 +62,12 @@ fi
 
 # Resolve both sides before comparing: a symlinked target would otherwise slip
 # past this and end up inside the archive.
-real_target=$(readlink -f "$TARGET_DIR")
-real_home=$(readlink -f "/home/${BACKUP_USER}")
+if ! real_target=$(readlink -f "$TARGET_DIR") ||
+	! real_home=$(readlink -f "/home/${BACKUP_USER}") ||
+	[ -z "$real_target" ] || [ -z "$real_home" ]; then
+	echo "Could not resolve ${TARGET_DIR} or /home/${BACKUP_USER}."
+	exit 1
+fi
 case "$real_target/" in
 "$real_home"/*)
 	echo "Backup directory ${real_target} is inside ${real_home}; pick one outside it."

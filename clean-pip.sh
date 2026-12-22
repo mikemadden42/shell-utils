@@ -1,4 +1,5 @@
 #!/bin/sh
+set -eu
 
 command -v pip >/dev/null || {
 	echo "Error: required command not found: pip" >&2

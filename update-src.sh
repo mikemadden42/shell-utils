@@ -1,4 +1,5 @@
 #!/bin/sh
+set -eu
 
 # Runs "git pull --rebase" in every git repository directly under the current
 # directory, skipping anything that is not one, and reports the repositories

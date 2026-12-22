@@ -1,4 +1,5 @@
 #!/bin/bash
+set -euo pipefail
 
 commands=("ls" "git" "foo" "bar")
 

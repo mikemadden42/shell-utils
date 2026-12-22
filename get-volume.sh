@@ -1,4 +1,5 @@
 #!/bin/sh
+set -eu
 
 if [ "$(uname -s)" != Darwin ]; then
 	echo "Error: this script only runs on macOS." >&2

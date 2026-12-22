@@ -1,4 +1,5 @@
 #!/bin/bash
+set -euo pipefail
 
 # Change false to the program you want to run & check.
 until false; do
