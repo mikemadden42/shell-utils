@@ -24,23 +24,22 @@ sorted_logs() {
 		awk '{print $2}'
 }
 
-# --- DPKG history ---
-mapfile -t dpkg_files < <(sorted_logs /var/log 'dpkg.log*')
-{
-	for f in "${dpkg_files[@]}"; do
+# Concatenate the matching logs, oldest first. This reads the list straight
+# from sorted_logs rather than into an array: Bash before 4.4 treats an empty
+# array as unbound under set -u, and Bash 3.2 has no mapfile.
+cat_logs() {
+	local f
+	while IFS= read -r f; do
 		cat_log "$f"
-	done
-} 2>/dev/null |
+	done < <(sorted_logs "$1" "$2")
+}
+
+# --- DPKG history ---
+cat_logs /var/log 'dpkg.log*' 2>/dev/null |
 	awk '$3 ~ /^(install|upgrade|remove|purge)$/ {print}' \
 		>"$dpkg_out"
 
 # --- APT history ---
-mapfile -t apt_files < <(sorted_logs /var/log/apt 'history.log*')
-{
-	for f in "${apt_files[@]}"; do
-		cat_log "$f"
-	done
-} 2>/dev/null \
-	>"$apt_out"
+cat_logs /var/log/apt 'history.log*' 2>/dev/null >"$apt_out"
 
 printf 'Wrote:\n  %s\n  %s\n' "$dpkg_out" "$apt_out"
