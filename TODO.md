@@ -7,9 +7,9 @@ List of identified issues and improvements for the `shell-utils` project.
 - [ ] **Improve Error Handling**: 
     - [ ] Add `set -euo pipefail` to Bash scripts where appropriate.
     - [ ] Add explicit checks for `cd`, `mkdir`, and critical command successes.
-- [ ] **Robust Globbing**: Two scripts still bite on unmatched globs (audit done; `add-hashes.sh`/`battery-status.bash`/`check-git.sh` are safe):
+- [x] **Robust Globbing**: Two scripts bit on unmatched globs; both are fixed (audit done; `add-hashes.sh`/`battery-status.bash`/`check-git.sh` are safe):
     - [x] `update-src.sh:3` — ~~`for i in *; do ... cd "$i" || exit` bails on empty cwd and on the first regular file.~~ Now skips anything that is not a git repository and pulls with `git -C`.
-    - [ ] `make-tarballs.bash:3` — `for dir in */; do` on an empty cwd produces a literal `*.tar.gz` file in `$HOME`. Add `[ -d "$dir" ] || continue` (and drop the bogus `.`/`..` check, since `*/` never matches them).
+    - [x] `make-tarballs.bash:3` — ~~`for dir in */; do` on an empty cwd produces a literal `*.tar.gz` file in `$HOME`.~~ Now skips the unmatched pattern, never overwrites an existing tarball (so `a b/` and `a-b/` no longer clobber each other), and removes a partial tarball when `tar` fails.
 
 ## Logic & Portability
 - [ ] **Dependency Verification**: Add checks to verify that external tools (e.g., `inxi`, `dmidecode`, `docker`, `pmset`) are installed before execution.

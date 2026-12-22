@@ -1,12 +1,37 @@
 #!/bin/bash
 
-for dir in */; do
-	# Exclude the "." and ".." directories explicitly
-	if [[ "$dir" != "." && "$dir" != ".." ]]; then
-		# Extract the directory name, replacing spaces with dashes
-		tarball_name=$(basename "$dir" | tr ' ' '-')
+# Makes ~/<name>.tar.gz of each directory in the current directory, with
+# spaces in the name turned into dashes. An existing tarball is never
+# overwritten; remove it first to remake it. Exits 1 if any tarball was
+# skipped or failed.
 
-		# Create the tarball with compression and verbose output
-		tar -czvf "$HOME/${tarball_name}.tar.gz" "$dir"
+status=0
+found=false
+for dir in */; do
+	# With no subdirectories the pattern stays a literal "*/".
+	[[ -d $dir ]] || continue
+	found=true
+	name="${dir%/}"
+	tarball="$HOME/${name// /-}.tar.gz"
+
+	# Two names can map to one tarball ("a b" and "a-b"), and an earlier run
+	# may have left one; either way, keep what is there.
+	if [[ -e $tarball ]]; then
+		echo "Skipping ${name}: ${tarball} already exists." >&2
+		status=1
+		continue
+	fi
+
+	# Create the tarball with compression and verbose output
+	if ! tar -czvf "$tarball" "$dir"; then
+		echo "Error: tar failed for ${name}; removing the partial ${tarball}." >&2
+		rm -f "$tarball"
+		status=1
 	fi
 done
+
+if ! $found; then
+	echo "No directories here to archive." >&2
+	exit 1
+fi
+exit "$status"
