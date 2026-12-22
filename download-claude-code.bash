@@ -59,7 +59,7 @@ if ! is_version "$version"; then
 		exit 1
 	fi
 	echo "Resolving channel '${version}'..."
-	version="$(curl -fsSL --connect-timeout 10 --max-time 30 "${BASE_URL}/${version}")"
+	version="$(metadata_curl "${BASE_URL}/${version}" -fsSL --connect-timeout 10 --max-time 30)"
 	version="${version//[$'\r\n\t ']/}"
 	if ! is_version "$version"; then
 		echo "Error: channel '${VERSION_INPUT}' resolved to invalid version '${version}'." >&2
@@ -68,7 +68,7 @@ if ! is_version "$version"; then
 fi
 
 echo "Fetching manifest (${version})..."
-manifest="$(curl -fsSL --connect-timeout 10 --max-time 30 "${BASE_URL}/${version}/manifest.json")"
+manifest="$(metadata_curl "${BASE_URL}/${version}/manifest.json" -fsSL --connect-timeout 10 --max-time 30)"
 
 VERSION="$(jq -r '.version // empty' <<<"$manifest")"
 if [[ $VERSION != "$version" ]]; then

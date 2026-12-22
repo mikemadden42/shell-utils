@@ -3,18 +3,95 @@ package MirrorPublish;
 use v5.34;
 use warnings;
 use Exporter 'import';
+use Fcntl qw(O_WRONLY O_CREAT O_NOFOLLOW LOCK_EX LOCK_NB);
+use File::Path qw(remove_tree);
 
-our @EXPORT_OK = qw(check_mirror_names lock_mirror publish_mirror);
+our @EXPORT_OK = qw(check_mirror_names lock_mirror publish_mirror metadata_request);
 
-my $locked_stage;
+my ( $locked_stage, $guard );
 
 sub lock_mirror {
     my ($stage) = @_;
+    die "Error: invalid mirror guard file (.mirror-guard).\n"
+        if -l '.mirror-guard' || ( -e '.mirror-guard' && !-f '.mirror-guard' );
+    sysopen $guard, '.mirror-guard', O_WRONLY | O_CREAT | O_NOFOLLOW, 0666
+        or die "Error: cannot open .mirror-guard: $!\n";
+    flock $guard, LOCK_EX | LOCK_NB
+        or die "Error: mirror is locked by another run (.mirror-guard): $!\n";
+
+    if ( -l '.mirror-lock' ) {
+        my $old = readlink '.mirror-lock';
+        die "Error: unrecognized mirror lock target.\n"
+            if !defined $old || $old !~ m{^(?:\./)?\.download\.[A-Za-z0-9]+\z} || -l $old;
+        die "Error: legacy mirror lock; confirm no older run is active before removing .mirror-lock.\n"
+            if -e $old && !-f "$old/.guarded";
+        die "Error: publication was interrupted; recovery files are in $old/.backup.\n"
+            if -f "$old/.backup/.publishing";
+        remove_tree($old);
+        die "Error: cannot remove abandoned staging directory $old.\n"
+            if -e $old || -l $old;
+        unlink '.mirror-lock' or die "Error: cannot remove .mirror-lock: $!\n";
+    }
+    elsif ( -e '.mirror-lock' ) {
+        die "Error: invalid mirror lock (.mirror-lock).\n";
+    }
+    open my $marker, '>', "$stage/.guarded"
+        or die "Error: cannot mark guarded staging directory: $!\n";
+    close $marker or die "Error: cannot mark guarded staging directory: $!\n";
     symlink "$stage", '.mirror-lock'
         or die "Error: mirror is locked by another run (.mirror-lock): $!\n";
     $locked_stage = $stage;
     $SIG{INT}  = sub { exit 130 };
     $SIG{TERM} = sub { exit 143 };
+}
+
+# Older HTTP::Tiny releases follow HTTPS-to-HTTP redirects by default. All
+# metadata clients must disable its automatic redirects before calling here.
+sub metadata_request {
+    my ( $client, $method, $url, $options ) = @_;
+    $options //= {};
+    for my $hop ( 0 .. 5 ) {
+        die "Error: refusing non-HTTPS metadata URL: $url.\n"
+            if $url !~ m{^https://}i
+            && ( $hop || $url !~ m{^http://(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]+)?(?:/|\?|\z)}i );
+
+        my $res = $method eq 'HEAD'
+            ? $client->head( $url, $options )
+            : $client->get( $url, $options );
+        my $location = $res->{headers}{location};
+        if ( $res->{status} !~ /^30[12378]\z/ || !defined $location ) {
+            $res->{url} = $url;
+            return $res;
+        }
+        die "Error: too many metadata redirects fetching $url.\n" if $hop == 5;
+        die "Error: invalid metadata redirect from $url.\n" if ref $location;
+        # Resolve absolute, scheme-relative, root-relative, query-only and
+        # ordinary relative locations before checking the next hop's scheme.
+        if ( $location =~ m{^[A-Za-z][A-Za-z0-9+.-]*:} ) {
+            $url = $location;
+        }
+        else {
+            my ( $scheme, $authority, $path ) =
+                $url =~ m{^([^:]+)://([^/?#]+)([^?#]*)};
+            if ( $location =~ m{^//} ) {
+                $url = "$scheme:$location";
+            }
+            elsif ( $location =~ m{^/} ) {
+                $url = "$scheme://$authority$location";
+            }
+            elsif ( $location =~ /^\?/ ) {
+                $url = "$scheme://$authority$path$location";
+            }
+            elsif ( $location =~ /^#/ ) {
+                $url =~ s/#.*\z//;
+                $url .= $location;
+            }
+            else {
+                $path =~ s{[^/]*\z}{};
+                $url = "$scheme://$authority" . ( $path || '/' ) . $location;
+            }
+        }
+    }
 }
 
 END {

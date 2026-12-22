@@ -93,7 +93,7 @@ archive_ok() {
 version="$VERSION_INPUT"
 if [[ $version == latest ]]; then
 	echo "Resolving latest version from ${INSTALL_URL}..."
-	install_script="$(curl -fsSL --connect-timeout 10 --max-time 30 "$INSTALL_URL")"
+	install_script="$(metadata_curl "$INSTALL_URL" -fsSL --connect-timeout 10 --max-time 30)"
 	mapfile -t found < <(grep -oE '20[0-9]{2}\.[0-9]{2}\.[0-9]{2}-[0-9a-f]{6,40}' <<<"$install_script" | sort -u)
 	if ((${#found[@]} != 1)); then
 		echo "Error: expected one version in the install script, found ${#found[@]}." >&2

@@ -74,7 +74,7 @@ sha512_of() {
 }
 
 fetch() {
-	curl -fsSL --connect-timeout 10 --max-time 60 --retry 2 "$@"
+	metadata_curl "$1" -fsSL --connect-timeout 10 --max-time 60 --retry 2
 }
 
 # The registry URL of a package's metadata for one version; a scoped name's

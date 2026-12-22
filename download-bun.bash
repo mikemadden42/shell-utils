@@ -1,6 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+script_path="${BASH_SOURCE[0]}"
+while [[ -L $script_path ]]; do
+	link="$(readlink "$script_path")"
+	if [[ $link == /* ]]; then
+		script_path="$link"
+	else
+		script_path="$(dirname "$script_path")/$link"
+	fi
+done
+# shellcheck source=mirror-common.bash
+source "$(dirname "$script_path")/mirror-common.bash"
+
 # Download the latest stable Bun release from GitHub
 # (https://github.com/oven-sh/bun/releases) into the current directory, and
 # verify it against the size and SHA-256 digest GitHub publishes.
@@ -88,7 +100,8 @@ sha256_of() {
 tmpdir="$(mktemp -d)"
 trap 'rm -rf "$tmpdir"' EXIT
 stage_dir="$(mktemp -d .download.XXXXXXXX)"
-trap 'rm -rf "$tmpdir" "$stage_dir"' EXIT
+trap 'cleanup_mirror_stage "$stage_dir" "$tmpdir"' EXIT
+lock_mirror "$stage_dir"
 
 # --- choosing the build ------------------------------------------------------
 
@@ -154,23 +167,11 @@ detect_target() {
 
 # --- downloading -------------------------------------------------------------
 
-# HTTPS only, except plain HTTP to this machine (local mirrors and tests).
-# Prints the curl protocol list to allow, for both the URL and its redirects.
-allowed_protocols() {
-	if [[ $1 == https://* ]]; then
-		printf '=https'
-	elif [[ $1 =~ ^http://(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?(/|\?|$) ]]; then
-		printf '=http,https'
-	else
-		return 1
-	fi
-}
-
 # Fetch API JSON into stdout, explaining a rate-limit failure.
 # Authenticated requests and their redirects always require HTTPS.
 get_json() {
 	local url="$1" headers body status protos
-	protos="$(allowed_protocols "$url")" ||
+	protos="$(mirror_protocols "$url")" ||
 		die "refusing to fetch non-HTTPS metadata URL ${url}"
 	local args=(-sSL --connect-timeout 10 --max-time 30
 		-H 'Accept: application/vnd.github+json'
@@ -179,7 +180,7 @@ get_json() {
 		[[ $protos == '=https' ]] || die "GITHUB_TOKEN requires an HTTPS metadata URL"
 		args+=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
 	fi
-	args+=(--proto "$protos" --proto-redir "$protos")
+	args+=(--proto "$protos" --proto-redir '=https')
 
 	headers="${tmpdir}/headers"
 	body="${tmpdir}/body"
@@ -197,10 +198,10 @@ get_json() {
 }
 
 # Download $1 to $2 via a temporary file, then check size $3 and digest $4 before
-# renaming it into place, so a failed or corrupt download never looks done.
+# publishing the entire selected release, so a failed refresh leaves it intact.
 download() {
 	local url="$1" dest="$2" size="$3" digest="$4" protos part received actual
-	protos="$(allowed_protocols "$url")" ||
+	protos="$(mirror_protocols "$url")" ||
 		die "refusing to download non-HTTPS URL ${url}"
 	part="$stage_dir/$dest"
 
@@ -209,7 +210,7 @@ download() {
 	# curl follows redirects (GitHub sends downloads to its CDN); --proto-redir
 	# makes sure none of them downgrade to plain HTTP.
 	if ! curl -fL "${progress[@]}" \
-		--proto "$protos" --proto-redir "$protos" --max-redirs 5 \
+		--proto "$protos" --proto-redir '=https' --max-redirs 5 \
 		--retry 3 --retry-delay 2 --connect-timeout 15 \
 		--url "$url" -o "$part"; then
 		rm -f "$part"
@@ -228,7 +229,6 @@ download() {
   expected ${digest}
   actual   ${actual}"
 	fi
-	mv -f "$part" .
 }
 
 # --- main --------------------------------------------------------------------
@@ -253,6 +253,7 @@ version="${tag#bun-v}"
 # Fetched only if some asset lacks GitHub's own digest field.
 shasums=""
 
+files=()
 for target in "${targets[@]}"; do
 	name="bun-${target}.zip"
 	asset="$(jq -c --arg n "$name" '.assets[]? | select(.name == $n)' <<<"$release")"
@@ -268,9 +269,9 @@ for target in "${targets[@]}"; do
 		if [[ -z $shasums ]]; then
 			sums_url="$(jq -r '.assets[]? | select(.name == "SHASUMS256.txt") | .browser_download_url' <<<"$release")"
 			[[ -n $sums_url ]] || die "release ${tag} publishes no checksum"
-			sums_protos="$(allowed_protocols "$sums_url")" ||
+			sums_protos="$(mirror_protocols "$sums_url")" ||
 				die "refusing to download non-HTTPS URL ${sums_url}"
-			shasums="$(curl -fsSL --proto "$sums_protos" --proto-redir "$sums_protos" \
+			shasums="$(curl -fsSL --proto "$sums_protos" --proto-redir '=https' \
 				--connect-timeout 10 --max-time 30 --url "$sums_url")" ||
 				die "could not fetch ${sums_url}"
 		fi
@@ -289,5 +290,10 @@ for target in "${targets[@]}"; do
 		download "$url" "$file" "$size" "$digest"
 		echo "  verified ${digest}"
 	fi
+	files+=("$file")
+done
+
+publish_mirror "$stage_dir"
+for file in "${files[@]}"; do
 	echo "Saved ${PWD}/${file}"
 done

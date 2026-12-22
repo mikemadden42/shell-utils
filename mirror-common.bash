@@ -11,13 +11,77 @@ check_mirror_names() {
 	' >&2
 }
 
-# Serialize verification and publication in a shared destination directory.
-lock_mirror() {
-	local stage=$1
-	if [[ -e .mirror-lock || -L .mirror-lock ]] || ! ln -sn "$stage" .mirror-lock; then
-		echo "Error: mirror is locked by another run (.mirror-lock)." >&2
+# HTTPS for remote sources; support explicit unauthenticated loopback mirrors.
+mirror_protocols() {
+	if [[ $1 == https://* ]]; then
+		printf '=https'
+	elif [[ $1 =~ ^http://(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?(/|\?|$) ]]; then
+		printf '=http,https'
+	else
 		return 1
 	fi
+}
+
+metadata_curl() {
+	local url=$1 protocols
+	shift
+	protocols="$(mirror_protocols "$url")" || {
+		echo "Error: refusing non-HTTPS metadata URL: ${url}." >&2
+		return 1
+	}
+	curl "$@" --proto "$protocols" --proto-redir '=https' --url "$url"
+}
+
+# Hold an advisory lock on a permanent file descriptor. The OS releases the
+# lock when the last process with that descriptor exits, even after SIGKILL.
+# Never unlink the guard file, since a competing process may have it open.
+lock_mirror() {
+	local stage=$1 old
+	if [[ -L .mirror-guard || (-e .mirror-guard && ! -f .mirror-guard) ]]; then
+		echo "Error: invalid mirror guard file (.mirror-guard)." >&2
+		return 1
+	fi
+	exec 9>>.mirror-guard || return 1
+	if command -v flock >/dev/null; then
+		flock -n 9 || {
+			echo "Error: mirror is locked by another run (.mirror-guard)." >&2
+			return 1
+		}
+	elif command -v perl >/dev/null; then
+		perl -MFcntl=:flock -e 'open my $fh, ">&=9" or die $!; exit(flock($fh, LOCK_EX | LOCK_NB) ? 0 : 1)' || {
+			echo "Error: mirror is locked by another run (.mirror-guard)." >&2
+			return 1
+		}
+	else
+		echo "Error: flock or Perl is required to lock the mirror." >&2
+		return 1
+	fi
+
+	# The symlink identifies recovery data, rather than owning the lock.
+	# An older script without the advisory lock may still be running, so
+	# only recover stages explicitly marked as using the guard.
+	if [[ -L .mirror-lock ]]; then
+		old="$(readlink .mirror-lock)" || return 1
+		if [[ ! $old =~ ^(\./)?\.download\.[A-Za-z0-9]+$ || -L $old ]]; then
+			echo "Error: unrecognized mirror lock target: ${old}." >&2
+			return 1
+		fi
+		if [[ -e $old && ! -f "$old/.guarded" ]]; then
+			echo "Error: legacy mirror lock; confirm no older run is active before removing .mirror-lock." >&2
+			return 1
+		fi
+		if [[ -f "$old/.backup/.publishing" ]]; then
+			echo "Error: publication was interrupted; recovery files are in $old/.backup." >&2
+			return 1
+		fi
+		rm -rf "$old" || return 1
+		rm -f .mirror-lock || return 1
+	elif [[ -e .mirror-lock ]]; then
+		echo "Error: invalid mirror lock (.mirror-lock)." >&2
+		return 1
+	fi
+	: >"$stage/.guarded" || return 1
+	ln -sn "$stage" .mirror-lock
 }
 
 cleanup_mirror_stage() {
@@ -56,6 +120,9 @@ publish_mirror() {
 		names+=("$2")
 		shift 2
 	done
+	# A set of already verified files (such as Bun's downloads) may have no
+	# staged artifacts or checksum lists to publish.
+	(("${#names[@]}" > 0)) || return 0
 
 	check_mirror_names "${names[@]}" || return 1
 	for name in "${names[@]}"; do
