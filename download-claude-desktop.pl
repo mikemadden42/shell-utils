@@ -32,6 +32,29 @@ use Time::Local qw(timegm);
 #   darwin zips, which are Squirrel.Mac auto-update payloads rather than
 #   something to install.
 
+# Print this script's header comment as its --help text.
+sub print_help {
+    open my $self, '<', __FILE__ or die "cannot read " . __FILE__ . ": $!\n";
+    my ( $printed, $blanks, $usage ) = ( 0, 0, 0 );
+    while ( my $line = <$self> ) {
+        next if $. == 1;
+        if ( $line =~ /^#/ ) {
+            print "\n" x $blanks if $printed;
+            $blanks = 0;
+            $line =~ s/^# ?//;
+            print $line;
+            $usage   = 1 if $line =~ /^Usage:/;
+            $printed = 1;
+        }
+        elsif ( $line =~ /^\s*$/ ) {
+            last if $usage;
+            $blanks++;
+        }
+        elsif ($printed) {last}
+    }
+    close $self;
+}
+
 my @DEFAULT_TARGETS = qw(
     darwin/universal/pkg
     win32/x64/msix
@@ -244,6 +267,10 @@ my @targets;
 for my $arg (@ARGV) {
     if ( $arg eq '--dry-run' || $arg eq '-n' ) {
         $dry_run = 1;
+    }
+    elsif ( $arg eq '-h' || $arg eq '--help' ) {
+        print_help();
+        exit 0;
     }
     elsif ( $arg =~ /^-/ ) {
         fail("unknown option '$arg'.");

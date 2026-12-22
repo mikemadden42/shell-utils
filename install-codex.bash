@@ -13,6 +13,11 @@ set -euo pipefail
 #
 # Usage: install-codex.bash [VERSION]   (VERSION defaults to latest)
 
+if [[ ${1-} == -h || ${1-} == --help ]]; then
+	awk 'NR > 3 { if ($0 !~ /^#/) exit; sub(/^# ?/, ""); print }' "$0"
+	exit 0
+fi
+
 VERSION_INPUT="${1:-${CODEX_RELEASE:-latest}}"
 BASE_URL="${CODEX_RELEASES_BASE_URL:-https://releases.openai.com/codex}"
 BIN_DIR="${CODEX_INSTALL_DIR:-$HOME/.local/bin}"

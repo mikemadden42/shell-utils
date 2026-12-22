@@ -21,6 +21,34 @@ use Time::Local qw(timegm);
 #
 # Usage: download-kimi.pl [VERSION]   (VERSION defaults to latest)
 
+# Print this script's header comment as its --help text.
+sub print_help {
+    open my $self, '<', __FILE__ or die "cannot read " . __FILE__ . ": $!\n";
+    my ( $printed, $blanks, $usage ) = ( 0, 0, 0 );
+    while ( my $line = <$self> ) {
+        next if $. == 1;
+        if ( $line =~ /^#/ ) {
+            print "\n" x $blanks if $printed;
+            $blanks = 0;
+            $line =~ s/^# ?//;
+            print $line;
+            $usage   = 1 if $line =~ /^Usage:/;
+            $printed = 1;
+        }
+        elsif ( $line =~ /^\s*$/ ) {
+            last if $usage;
+            $blanks++;
+        }
+        elsif ($printed) {last}
+    }
+    close $self;
+}
+
+if ( @ARGV && ( $ARGV[0] eq '-h' || $ARGV[0] eq '--help' ) ) {
+    print_help();
+    exit 0;
+}
+
 # Like the shell's ${VAR:-default}: the first value that is set and non-empty.
 sub first_set {
     return ( grep { defined && length } @_ )[0];
