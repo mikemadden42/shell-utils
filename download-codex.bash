@@ -53,7 +53,7 @@ metadata="$(curl -fsSL --connect-timeout 10 --max-time 30 "$metadata_url")"
 # tag_name looks like rust-v0.147.0; the release version is the part after it.
 tag="$(jq -r '.tag_name // empty' <<<"$metadata")"
 VERSION="${tag#rust-v}"
-if [[ ! $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+if [[ ! $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+([.+-][A-Za-z0-9._+-]+)?$ ]]; then
 	echo "Error: could not resolve version from metadata (tag '${tag}')." >&2
 	exit 1
 fi
@@ -84,6 +84,10 @@ sums_file="codex-${VERSION}-SHA256SUMS.txt"
 : >"$sums_file"
 
 for target in "${targets[@]}"; do
+	if [[ ! $target =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]]; then
+		echo "Error: unsafe target name ${target}." >&2
+		exit 1
+	fi
 	asset="codex-package-${target}.tar.gz"
 	entry="$(jq -c --arg n "$asset" '.assets[] | select(.name == $n)' <<<"$metadata")"
 	url="$(jq -r '.browser_download_url' <<<"$entry")"

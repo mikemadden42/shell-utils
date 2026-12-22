@@ -271,6 +271,10 @@ for my $line ( split /^/m, $listing ) {
     # Standalone builds only; github-copilot-*.tgz are the npm channel.
     next if $name !~ /^copilot-/;
 
+    fail("unsafe filename in SHA256SUMS.txt: $name.")
+        if $name !~ /^[A-Za-z0-9][A-Za-z0-9._+-]*\z/
+        || $name eq $sums_file;
+
     say "[$name]";
 
     # Skip only when the existing file already matches the advertised digest.

@@ -104,6 +104,7 @@ if [[ -z $version_input ]]; then
 		fail "could not fetch ${INDEX_URL}."
 	version="$(jq -r '[.[] | select(.stable)][0].version // empty' <<<"$index")"
 	[[ -n $version ]] || fail "the release index lists no stable release."
+	[[ $version =~ ^go[0-9]+\.[0-9]+(\.[0-9]+)?((rc|beta)[0-9]+)?$ ]] || fail "invalid version in release index: ${version}."
 else
 	version="go${version_input#go}"
 	if [[ ! $version =~ ^go[0-9]+\.[0-9]+(\.[0-9]+)?((rc|beta)[0-9]+)?$ ]]; then

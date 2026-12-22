@@ -82,6 +82,11 @@ while read -r hash name <&3; do
 		exit 1
 	fi
 
+	if [[ ! $name =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ || $name =~ ^SHA256SUMS$ ]]; then
+		echo "Error: unsafe filename in SHA256SUMS: ${name}." >&2
+		exit 1
+	fi
+
 	echo "[${name}]"
 
 	# Skip only when the existing file already matches the advertised digest.

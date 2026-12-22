@@ -90,6 +90,10 @@ for platform in "${platforms[@]}"; do
 		remote_name="${remote_name%%&*}"
 		[[ $remote_name == *.* ]] && ext=".${remote_name##*.}"
 	fi
+	if [[ ! $platform =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ || (-n $ext && ! $ext =~ ^\.[A-Za-z0-9]+$) ]]; then
+		echo "Error: unsafe platform or filename extension for ${platform}." >&2
+		exit 1
+	fi
 	file="muse-${VERSION}-${platform}${ext}"
 
 	printf '[%s] %s (%s bytes)\n' "$platform" "$file" "$size"

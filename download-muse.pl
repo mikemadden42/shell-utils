@@ -263,6 +263,9 @@ for my $platform (@platforms) {
         my $remote_name = $1;
         $ext = ".$1" if $remote_name =~ /\.([^.]*)\z/;
     }
+    fail("unsafe platform or filename extension for $platform.")
+        if $platform !~ /^[A-Za-z0-9][A-Za-z0-9._+-]*\z/
+        || ( $ext ne '' && $ext !~ /^\.[A-Za-z0-9]+\z/ );
     my $file = "muse-$VERSION-$platform$ext";
 
     say "[$platform] $file ($size bytes)";

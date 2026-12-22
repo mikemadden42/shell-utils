@@ -251,7 +251,7 @@ for my $platform (@PLATFORMS) {
         next;
     }
     fail("bad version '$ver' for $platform.")
-        if $ver !~ /^[0-9]+\.[0-9]+\.[0-9]+/;
+        if $ver !~ /^[0-9]+\.[0-9]+\.[0-9]+(?:[.+-][A-Za-z0-9._+-]+)?\z/;
     fail("bad sha512 for $platform.") if $digest !~ /^[0-9a-f]{128}\z/;
     if ( $VERSION eq '' ) {
         $VERSION = $ver;

@@ -155,20 +155,29 @@ detect_target() {
 # HTTPS only, except plain HTTP to this machine (local mirrors and tests).
 # Prints the curl protocol list to allow, for both the URL and its redirects.
 allowed_protocols() {
-	case "$1" in
-	https://*) printf '=https' ;;
-	http://localhost[:/]* | http://127.0.0.1[:/]* | 'http://[::1]'[:/]*) printf '=http,https' ;;
-	*) return 1 ;;
-	esac
+	if [[ $1 == https://* ]]; then
+		printf '=https'
+	elif [[ $1 =~ ^http://(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?(/|\?|$) ]]; then
+		printf '=http,https'
+	else
+		return 1
+	fi
 }
 
 # Fetch API JSON into stdout, explaining a rate-limit failure.
+# Authenticated requests and their redirects always require HTTPS.
 get_json() {
-	local url="$1" headers body status
+	local url="$1" headers body status protos
+	protos="$(allowed_protocols "$url")" ||
+		die "refusing to fetch non-HTTPS metadata URL ${url}"
 	local args=(-sSL --connect-timeout 10 --max-time 30
 		-H 'Accept: application/vnd.github+json'
 		-H 'X-GitHub-Api-Version: 2022-11-28')
-	[[ -n ${GITHUB_TOKEN-} ]] && args+=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
+	if [[ -n ${GITHUB_TOKEN-} ]]; then
+		[[ $protos == '=https' ]] || die "GITHUB_TOKEN requires an HTTPS metadata URL"
+		args+=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
+	fi
+	args+=(--proto "$protos" --proto-redir "$protos")
 
 	headers="${tmpdir}/headers"
 	body="${tmpdir}/body"
@@ -237,7 +246,7 @@ if [[ "$(jq -r '(.draft // false) or (.prerelease // false)' <<<"$release")" == 
 fi
 # "bun-v1.4.5" → "1.4.5"
 version="${tag#bun-v}"
-[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]] || die "could not resolve version from tag '${tag}'"
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+([.+-][A-Za-z0-9._+-]+)?$ ]] || die "could not resolve version from tag '${tag}'"
 
 # Fetched only if some asset lacks GitHub's own digest field.
 shasums=""

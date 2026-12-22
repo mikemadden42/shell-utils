@@ -89,6 +89,10 @@ for platform in "${platforms[@]}"; do
 		echo "Error: incomplete manifest entry for ${platform}." >&2
 		exit 1
 	fi
+	if [[ ! $platform =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ || ! $binary =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]]; then
+		echo "Error: unsafe platform or binary name for ${platform}." >&2
+		exit 1
+	fi
 
 	# Local names keep the platform in the filename; the manifest's binary name
 	# only contributes its extension (claude vs claude.exe).

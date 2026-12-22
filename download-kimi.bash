@@ -53,7 +53,7 @@ manifest="$(curl -fsSL --connect-timeout 10 --max-time 30 "${BINARY_BASE}/${vers
 
 # The manifest carries the authoritative version; trust it for naming.
 VERSION="$(jq -r '.version // empty' <<<"$manifest")"
-if [[ ! $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+if [[ ! $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+([.+-][A-Za-z0-9._+-]+)?$ ]]; then
 	echo "Error: manifest has no usable version." >&2
 	exit 1
 fi
@@ -75,6 +75,10 @@ while IFS= read -r platform; do
 	if [[ -z $filename ]]; then
 		echo "[${platform}] no filename in manifest, skipping"
 		continue
+	fi
+	if [[ ! $filename =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ || $filename == "$sums_file" ]]; then
+		echo "Error: unsafe filename for ${platform}: ${filename}." >&2
+		exit 1
 	fi
 	if [[ ! $checksum =~ ^[0-9a-f]{64}$ ]]; then
 		echo "Error: bad checksum for ${platform}." >&2

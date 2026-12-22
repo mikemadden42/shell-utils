@@ -238,7 +238,7 @@ fail("release metadata for $version is not a JSON object.")
 my $tag = text_of( $metadata->{tag_name} );
 ( my $VERSION = $tag ) =~ s/^rust-v//;
 fail("could not resolve version from metadata (tag '$tag').")
-    if $VERSION !~ /^[0-9]+\.[0-9]+\.[0-9]+/;
+    if $VERSION !~ /^[0-9]+\.[0-9]+\.[0-9]+(?:[.+-][A-Za-z0-9._+-]+)?\z/;
 fail("metadata version $VERSION does not match requested $version.")
     if $version ne 'latest' && $VERSION ne $version;
 
@@ -270,6 +270,8 @@ open my $sums, '>', $sums_file or fail("cannot write $sums_file: $!");
 $sums->autoflush(1);
 
 for my $target (@targets) {
+    fail("unsafe target name $target.")
+        if $target !~ /^[A-Za-z0-9][A-Za-z0-9._+-]*\z/;
     my $asset  = "codex-package-$target.tar.gz";
     my $url    = text_of( $assets{$asset}{browser_download_url} );
     my $digest = text_of( $assets{$asset}{digest} ) =~ s/^sha256://r;
