@@ -6,12 +6,11 @@ Run formatting and lint checks:
 
 ```bash
 shfmt -d *.bash *.sh
-shellcheck *.sh
+shellcheck *.sh *.bash
 ```
 
-These scripts only work on macOS:
-- ls-battery.sh
-- set-volume.sh
+Most scripts run on both. The utility sections below mark the ones that only
+work on Linux (most of them Debian or Ubuntu) or only on macOS.
 
 ## Perl requirements
 
@@ -550,3 +549,101 @@ or carriage return are escaped the way GNU `sha256sum` does it, so
 `sha256sum -c` reads them back. A file that cannot be read is reported and
 leaves no `.sha256`, where the shell script leaves an empty one that later runs
 then skip.
+
+## Installers and setup
+
+`install-bun.bash` installs the latest Bun into `~/.bun/bin` (or
+`$BUN_INSTALL/bin`), like Bun's own install script: it picks the same build
+for the machine, adds the directory to your shell's startup file, and takes an
+optional tag (`bun-v1.4.0`) and `debug-info` for the profile build. Unlike the
+upstream script it checks the zip against the release's `SHASUMS256.txt`
+before unpacking it, and it only fetches over HTTPS (`GITHUB` may point it at
+another `https://` host).
+
+`setup-docker.sh` (Debian or Ubuntu, and derivatives such as Mint) installs
+Docker Engine from Docker's apt repository: it removes conflicting packages,
+installs Docker's repository key after checking its fingerprint, adds the
+repository for the machine's release and architecture, installs Docker with
+the buildx and compose plugins, starts it, and adds you to the `docker` group.
+
+`setup-zoom.sh` (Debian or Ubuntu, amd64) installs the Zoom client from Zoom's
+own `.deb`, since Zoom runs no apt repository. Run it again to upgrade.
+
+`install-extensions.bash` installs the VS Code extensions listed in it with
+`code --install-extension`, and names any that failed.
+
+## System maintenance
+
+- `update-debian.sh` (Debian or Ubuntu) runs `apt update`, `dist-upgrade`,
+  `autoclean` and `autoremove`.
+- `update-src.sh` runs `git pull --rebase` in every git repository directly
+  under the current directory and lists the ones whose pull failed.
+- `check-git.sh` reports, for each directory under the current one, a missing
+  `.git`, uncommitted changes, a detached HEAD, no upstream, unpushed or
+  unpulled commits, and stashes.
+- `clean-go.sh` empties Go's build, module, test and fuzz caches.
+- `clean-pip.sh` shows pip's cache and purges it.
+- `clean-windows-11.sh` deletes the `desktop.ini` files and `$RECYCLE.BIN`
+  folders that a copied Windows profile leaves in `Desktop`, `Documents`,
+  `Downloads`, `Movies`, `Music` and `Pictures` under the current directory.
+
+## Backups and tarballs
+
+`backup.bash` (Linux) archives your home directory into `$BACKUP_DIR`
+(default `/var/tmp`) as `<user>-<host>-<date>.tar.zst`, or `.tar.gz` when it
+falls back from `zstd` to `pigz` or `gzip`, and writes a `.sha256` beside it. It leaves out caches
+and toolchains (`.cache`, `.cargo`, `.nv`, `.ollama`, `.rustup`), refuses a
+target inside your home directory or without room for the uncompressed size,
+and deletes a partial archive if `tar` fails.
+
+`make-tarballs.bash` makes `~/<name>.tar.gz` of each directory in the current
+directory, with spaces in the name turned into dashes. It never overwrites an
+existing tarball and exits non-zero when it skipped or failed any.
+
+## Package history
+
+`deb-timeline.bash` (Debian or Ubuntu) collects the package history from all
+of dpkg's and apt's logs, rotated and compressed ones included, oldest first,
+into `dpkg_history.log` (installs, upgrades and removals) and
+`apt_history.log` in the directory given (default: your home directory).
+
+## System information
+
+- `system-info.sh` (Linux) prints the board, product, serial number and BIOS
+  details from `dmidecode`, and `inxi -M`. It needs `sudo`.
+- `ls-tools.sh` (Debian or Ubuntu) shows which of a list of everyday packages
+  are installed, with `dpkg -l`.
+- `ls-devtools.bash` writes the versions of the compilers and build tools to
+  `~/devtools.txt`.
+- `ls-docker.sh` writes the Docker and Compose versions to `~/docker.txt`.
+- `battery-status.bash` (Linux) prints each battery's status, charge, cycle
+  count and health from `/sys/class/power_supply`.
+- `battery-cycles.bash` (macOS) prints the battery's cycle count, and
+  `ls-battery.sh` (macOS) its charge, with `pmset`.
+
+## Disk, audio and CDs
+
+- `best-block.bash [DIR]` (Linux) finds the `dd` block size that writes
+  fastest to the disk holding `DIR` (default: the current directory). Each
+  size writes `BEST_BLOCK_MIB` MiB (default 512), timed through `fdatasync`.
+  Run it as root so the page cache is dropped between runs. It refuses tmpfs,
+  which would measure memory.
+- `get-volume.sh` and `set-volume.sh <0-100>` (macOS) read and set the output
+  volume.
+- `read-cd.sh <name>` (Linux) rips the CD in `/dev/sr0` to `<name>.bin` and
+  `<name>.toc` with `cdrdao`, and `write-cd.sh <name>.toc` burns one back.
+
+## Shell helpers and templates
+
+- `common-commands.sh [HISTFILE]` prints your 20 most used commands from your
+  zsh or bash history file.
+- `test-ligatures.bash` prints common programming ligatures, spaced out and
+  joined, to check a terminal font's rendering.
+- `check-commands.bash` reports which commands in its list are installed.
+- `repeat.bash` reruns a command, with a random 1-10 second pause, until it
+  succeeds.
+- `random-ops.bash <dir>` creates four files and four directories with random
+  names in `dir`, logs them with UTC timestamps, then removes them.
+
+`check-commands.bash` and `repeat.bash` are templates: edit the command list
+or the command (`false` as shipped) to use them.

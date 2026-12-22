@@ -14,7 +14,7 @@ List of identified issues and improvements for the `shell-utils` project.
 ## Logic & Portability
 - [ ] **Dependency Verification**: Add checks to verify that external tools (e.g., `inxi`, `dmidecode`, `docker`, `pmset`) are installed before execution.
 - [ ] **OS-Specific Labeling**: 
-    - [ ] Update README to clearly categorize Linux-only vs. macOS-only scripts.
+    - [x] Update README to clearly categorize Linux-only vs. macOS-only scripts.
     - [ ] Add guard clauses in scripts to exit gracefully if run on the wrong OS (e.g., `[[ "$OSTYPE" == "linux-gnu"* ]]`).
 - [ ] **Hardcoded Paths**: Review scripts that write to `$HOME` (e.g., `ls-docker.sh`, `ls-devtools.bash`) and consider making output paths configurable via arguments or environment variables.
 
