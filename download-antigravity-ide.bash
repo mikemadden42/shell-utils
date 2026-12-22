@@ -67,15 +67,25 @@ VERSION=""
 plats=() urls=() digests=() files=()
 echo "Querying the update API at ${BASE_URL}..."
 for platform in "${PLATFORMS[@]}"; do
-	if ! info="$(curl -fsSL --connect-timeout 10 --max-time 30 "$BASE_URL/api/update/${platform}/stable/latest" 2>/dev/null)"; then
-		echo "  [${platform}] no update entry, skipping"
+	if ! response="$(curl -sSL --connect-timeout 10 --max-time 30 --write-out $'\n%{http_code}' --url "$BASE_URL/api/update/${platform}/stable/latest")"; then
+		echo "Error: could not fetch update entry for ${platform}." >&2
+		exit 1
+	fi
+	status="${response##*$'\n'}"
+	if [[ $status == 400 || $status == 404 ]]; then
+		echo "  [${platform}] no update entry (HTTP ${status}), skipping"
 		continue
 	fi
+	if [[ $status != 200 ]]; then
+		echo "Error: update entry for ${platform} returned HTTP ${status}." >&2
+		exit 1
+	fi
+	info="${response%$'\n'*}"
 	url="$(jq -r '.url // empty' <<<"$info")"
 	digest="$(jq -r '.sha256hash // empty' <<<"$info")"
 	if [[ -z $url || -z $digest ]]; then
-		echo "  [${platform}] malformed update entry, skipping"
-		continue
+		echo "Error: malformed update entry for ${platform}." >&2
+		exit 1
 	fi
 	if [[ ! $digest =~ ^[0-9a-f]{64}$ ]]; then
 		echo "Error: bad sha256 for ${platform}." >&2
@@ -96,8 +106,8 @@ for platform in "${PLATFORMS[@]}"; do
 	if [[ -z $VERSION ]]; then
 		VERSION="$ver"
 	elif [[ $ver != "$VERSION" ]]; then
-		echo "  [${platform}] version ${ver} differs from ${VERSION}, skipping"
-		continue
+		echo "Error: ${platform} version ${ver} differs from ${VERSION}; retry after the rollout." >&2
+		exit 1
 	fi
 
 	case "$url" in
@@ -125,9 +135,12 @@ echo "Version ${VERSION} (${#files[@]} artifacts)"
 outdir="antigravity-ide-${VERSION}"
 mkdir -p "$outdir"
 cd "$outdir"
+stage_dir="$(mktemp -d .download.XXXXXXXX)"
+trap 'rm -rf "$stage_dir"' EXIT
 
 sums_file="antigravity-ide-${VERSION}-SHA256SUMS.txt"
-: >"$sums_file"
+sums_path="$stage_dir/.sums"
+: >"$sums_path"
 
 for i in "${!files[@]}"; do
 	file="${files[i]}"
@@ -138,32 +151,40 @@ for i in "${!files[@]}"; do
 	# Skip only when the existing file already matches the advertised digest.
 	if [[ -f $file && "$(sha256_of "$file")" == "$digest" ]]; then
 		echo "  already complete, skipping"
-		printf '%s  %s\n' "$digest" "$file" >>"$sums_file"
+		printf '%s  %s\n' "$digest" "$file" >>"$sums_path"
 		continue
 	fi
 
+	part="$stage_dir/$file"
 	curl -fL --progress-bar -C - -R \
 		--proto '=https' --proto-redir '=https' --tlsv1.2 --max-redirs 3 \
 		--retry 3 --retry-delay 2 --connect-timeout 15 \
-		--url "$url" -o "$file"
+		--url "$url" -o "$part"
 	# curl 8.14 exits 0 when --retry meets an HTTP error it does not retry,
 	# leaving no file behind.
-	if [[ ! -f $file ]]; then
+	if [[ ! -f $part ]]; then
 		echo "Error: download of ${file} failed." >&2
 		exit 1
 	fi
 
-	actual="$(sha256_of "$file")"
+	actual="$(sha256_of "$part")"
 	if [[ $actual != "$digest" ]]; then
 		echo "Error: checksum mismatch for ${file}" >&2
 		echo "  expected ${digest}" >&2
 		echo "  actual   ${actual}" >&2
-		echo "  delete the file and re-run to download it fresh." >&2
+		echo "  re-run to download it fresh." >&2
 		exit 1
 	fi
 	echo "  verified sha256"
-	printf '%s  %s\n' "$digest" "$file" >>"$sums_file"
+	mv -f "$part" .
+	printf '%s  %s\n' "$digest" "$file" >>"$sums_path"
 done
+
+if [[ -d "$sums_file" ]]; then
+	echo "Error: destination is a directory: $sums_file." >&2
+	exit 1
+fi
+mv -f "$sums_path" "$sums_file"
 
 echo
 echo "SHA256 sums written to ${outdir}/${sums_file}"

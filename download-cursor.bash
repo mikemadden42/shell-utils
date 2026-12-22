@@ -56,8 +56,8 @@ sha256_of() {
 }
 
 remote_size_of() {
-	curl -fsSL -I --connect-timeout 10 --max-time 30 "$1" 2>/dev/null |
-		grep -i '^content-length:' | tail -1 | tr -dc '0-9'
+	curl -fsSL -I --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 30 --url "$1" |
+		awk '/^HTTP\// { size = "" } tolower($1) == "content-length:" { size = $2 } END { sub(/\r$/, "", size); print size }'
 }
 
 # With no upstream digest, decompressing is the only integrity signal there
@@ -100,9 +100,12 @@ echo "Downloading version ${VERSION} (${#PLATFORMS[@]} platforms)..."
 outdir="cursor-agent-${VERSION}"
 mkdir -p "$outdir"
 cd "$outdir"
+stage_dir="$(mktemp -d .download.XXXXXXXX)"
+trap 'rm -rf "$stage_dir"' EXIT
 
 sums_file="cursor-agent-${VERSION}-sha256sums.txt"
-: >"$sums_file"
+sums_path="$stage_dir/.sums"
+: >"$sums_path"
 
 for platform in "${PLATFORMS[@]}"; do
 	os="${platform%%/*}"
@@ -119,31 +122,48 @@ for platform in "${PLATFORMS[@]}"; do
 
 	# No digest to compare against, so fall back to the advertised size, and
 	# require the archive to still be readable before trusting it.
+	if ! remote_size="$(remote_size_of "$url")" || [[ ! $remote_size =~ ^[0-9]+$ ]]; then
+		echo "Error: no size reported for ${url}." >&2
+		exit 1
+	fi
 	if [[ -f $file ]]; then
-		remote_size="$(remote_size_of "$url")"
 		local_size="$(wc -c <"$file" | tr -dc '0-9')"
-		if [[ -n $remote_size && $local_size == "$remote_size" ]] && archive_ok "$file"; then
+		if [[ $local_size == "$remote_size" ]] && archive_ok "$file"; then
 			echo "  already complete, skipping"
-			printf '%s  %s\n' "$(sha256_of "$file")" "$file" >>"$sums_file"
+			actual="$(sha256_of "$file")"
+			printf '%s  %s\n' "$actual" "$file" >>"$sums_path"
 			continue
 		fi
 	fi
 
+	part="$stage_dir/$file"
 	curl -fL --progress-bar -C - -R \
 		--proto '=https' --proto-redir '=https' --tlsv1.2 --max-redirs 3 \
 		--retry 3 --retry-delay 2 --connect-timeout 15 \
-		"$url" -o "$file"
+		"$url" -o "$part"
 
-	if ! archive_ok "$file"; then
+	actual_size="$(wc -c <"$part" | tr -dc '0-9')"
+	if [[ $actual_size != "$remote_size" ]]; then
+		echo "Error: size mismatch for ${file}: expected ${remote_size}, got ${actual_size}." >&2
+		exit 1
+	fi
+	if ! archive_ok "$part"; then
 		echo "Error: ${file} did not decompress cleanly; the download may be corrupt." >&2
-		echo "  delete the file and re-run to download it fresh." >&2
+		echo "  re-run to download it fresh." >&2
 		exit 1
 	fi
 
-	digest="$(sha256_of "$file")"
+	digest="$(sha256_of "$part")"
 	echo "  ok ${digest}"
-	printf '%s  %s\n' "$digest" "$file" >>"$sums_file"
+	mv -f "$part" .
+	printf '%s  %s\n' "$digest" "$file" >>"$sums_path"
 done
+
+if [[ -d "$sums_file" ]]; then
+	echo "Error: destination is a directory: $sums_file." >&2
+	exit 1
+fi
+mv -f "$sums_path" "$sums_file"
 
 echo
 echo "SHA256 sums written to ${outdir}/${sums_file}"

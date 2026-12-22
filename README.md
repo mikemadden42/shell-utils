@@ -45,6 +45,13 @@ Check that HTTPS works:
 perl -MHTTP::Tiny -e 'print HTTP::Tiny->can_ssl ? "ok\n" : (HTTP::Tiny->can_ssl)[1]'
 ```
 
+## Download mirrors
+
+The download scripts verify new artifacts in a temporary directory on the
+destination filesystem before moving them into place. They publish checksum
+lists only after the mirror completes successfully. If a download fails,
+rerun the script to fetch it afresh; artifacts already verified are reused.
+
 ## Codex CLI
 
 `install-codex.bash` installs the OpenAI Codex CLI from its standalone package
@@ -86,8 +93,8 @@ against the release metadata's SHA256 digest and writing a `SHA256SUMS.txt`:
 
 `download-codex.pl` is a Perl 5.34 port with the same arguments, output and
 `CODEX_RELEASES_BASE_URL` override. It needs no `curl`, `jq` or checksum tool:
-`HTTP::Tiny`, `JSON::PP` and `Digest::SHA` replace them, and it resumes partial
-files, retries transient failures and holds archive downloads to HTTPS the way
+`HTTP::Tiny`, `JSON::PP` and `Digest::SHA` replace them, and it resumes transfers
+when retrying transient failures and holds archive downloads to HTTPS the way
 the bash script's curl flags do.
 
 `install-codex.pl` is a Perl 5.34 port of `install-codex.bash` with the same
@@ -159,7 +166,7 @@ the manifest's SHA256 and size and writing a `sha256sums.txt`:
 `download-claude-code.pl` is a Perl 5.34 port with the same arguments, output
 and `CLAUDE_CODE_RELEASES_BASE_URL` override. It needs no `curl`, `jq` or
 checksum tool: `HTTP::Tiny`, `JSON::PP` and `Digest::SHA` replace them, and it
-resumes partial files, retries transient failures and holds binary downloads to
+resumes transfers when retrying transient failures and holds binary downloads to
 HTTPS the way the bash script's curl flags do.
 
 ## Claude desktop installers
@@ -253,7 +260,7 @@ MUSE_CHANNEL=other ./download-muse.bash
 `download-kimi.pl` and `download-muse.pl` are Perl 5.34 ports with the same
 arguments, output and overrides (`KIMI_DOWNLOAD_BASE` and `KIMI_VERSION`;
 `MUSE_CHANNEL` and `MUSE_CHANNEL_URL`). Like `download-claude-code.pl`, they
-need no `curl`, `jq` or checksum tool, and they resume partial files, retry
+need no `curl`, `jq` or checksum tool, and they resume transfers when retrying
 transient failures and hold binary downloads to HTTPS. The Muse port holds its
 manifest requests to HTTPS too and sends the launcher's User-Agent, as the bash
 script does.
@@ -272,8 +279,8 @@ The manifests only describe the latest release, so it takes no arguments:
 `download-antigravity.pl` is a Perl 5.34 port with the same output and
 `ANTIGRAVITY_BASE_URL` override. `Digest::SHA` computes the SHA512 in place of
 `sha512sum`, `shasum` or `openssl`, and like the other ports it needs no `curl`
-or `jq`. A manifest that is not valid JSON is reported as malformed and
-skipped, where the bash script stops on the `jq` error.
+or `jq`. Both scripts reject malformed manifests and failed requests, apart
+from the expected HTTP 404 responses for unavailable musl builds.
 
 ## Antigravity desktop app builds
 

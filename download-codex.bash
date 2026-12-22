@@ -79,9 +79,12 @@ echo "Mirroring ${#targets[@]} targets..."
 outdir="codex-${VERSION}"
 mkdir -p "$outdir"
 cd "$outdir"
+stage_dir="$(mktemp -d .download.XXXXXXXX)"
+trap 'rm -rf "$stage_dir"' EXIT
 
 sums_file="codex-${VERSION}-SHA256SUMS.txt"
-: >"$sums_file"
+sums_path="$stage_dir/.sums"
+: >"$sums_path"
 
 for target in "${targets[@]}"; do
 	if [[ ! $target =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]]; then
@@ -107,26 +110,34 @@ for target in "${targets[@]}"; do
 	# Skip only when the existing file already matches the advertised digest.
 	if [[ -f $asset && "$(sha256_of "$asset")" == "$digest" ]]; then
 		echo "  already complete, skipping"
-		printf '%s  %s\n' "$digest" "$asset" >>"$sums_file"
+		printf '%s  %s\n' "$digest" "$asset" >>"$sums_path"
 		continue
 	fi
 
+	part="$stage_dir/$asset"
 	curl -fL --progress-bar -C - -R \
 		--proto '=https' --proto-redir '=https' --tlsv1.2 --max-redirs 3 \
 		--retry 3 --retry-delay 2 --connect-timeout 15 \
-		--url "$url" -o "$asset"
+		--url "$url" -o "$part"
 
-	actual="$(sha256_of "$asset")"
+	actual="$(sha256_of "$part")"
 	if [[ $actual != "$digest" ]]; then
 		echo "Error: checksum mismatch for ${asset}" >&2
 		echo "  expected ${digest}" >&2
 		echo "  actual   ${actual}" >&2
-		echo "  delete the file and re-run to download it fresh." >&2
+		echo "  re-run to download it fresh." >&2
 		exit 1
 	fi
 	echo "  verified ${digest}"
-	printf '%s  %s\n' "$digest" "$asset" >>"$sums_file"
+	mv -f "$part" .
+	printf '%s  %s\n' "$digest" "$asset" >>"$sums_path"
 done
+
+if [[ -d "$sums_file" ]]; then
+	echo "Error: destination is a directory: $sums_file." >&2
+	exit 1
+fi
+mv -f "$sums_path" "$sums_file"
 
 echo
 echo "SHA256 sums written to ${outdir}/${sums_file}"

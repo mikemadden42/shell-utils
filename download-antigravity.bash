@@ -72,18 +72,26 @@ plats=() urls=() digests=() files=()
 echo "Fetching manifests from ${BASE_URL}..."
 for platform in "${PLATFORMS[@]}"; do
 	manifest_url="$BASE_URL/manifests/${platform}.json"
-	# A missing manifest is expected (musl today), and this loop reports it
-	# itself, so suppress curl's own error rather than printing both.
-	if ! manifest="$(curl -fsSL --connect-timeout 10 --max-time 30 "$manifest_url" 2>/dev/null)"; then
-		echo "  [${platform}] manifest unavailable, skipping"
+	if ! response="$(curl -sSL --connect-timeout 10 --max-time 30 --write-out $'\n%{http_code}' --url "$manifest_url")"; then
+		echo "Error: could not fetch manifest for ${platform}." >&2
+		exit 1
+	fi
+	status="${response##*$'\n'}"
+	if [[ $status == 404 && $platform == *_musl ]]; then
+		echo "  [${platform}] manifest unavailable (HTTP 404), skipping"
 		continue
 	fi
+	if [[ $status != 200 ]]; then
+		echo "Error: manifest for ${platform} returned HTTP ${status}." >&2
+		exit 1
+	fi
+	manifest="${response%$'\n'*}"
 	ver="$(jq -r '.version // empty' <<<"$manifest")"
 	url="$(jq -r '.url // empty' <<<"$manifest")"
 	digest="$(jq -r '.sha512 // empty' <<<"$manifest")"
 	if [[ -z $url || -z $digest ]]; then
-		echo "  [${platform}] malformed manifest, skipping"
-		continue
+		echo "Error: malformed manifest for ${platform}." >&2
+		exit 1
 	fi
 	if [[ ! $ver =~ ^[0-9]+\.[0-9]+\.[0-9]+([.+-][A-Za-z0-9._+-]+)?$ ]]; then
 		echo "Error: bad version '${ver}' for ${platform}." >&2
@@ -100,8 +108,8 @@ for platform in "${PLATFORMS[@]}"; do
 	if [[ -z $VERSION ]]; then
 		VERSION="$ver"
 	elif [[ $ver != "$VERSION" ]]; then
-		echo "  [${platform}] version ${ver} differs from ${VERSION}, skipping"
-		continue
+		echo "Error: ${platform} version ${ver} differs from ${VERSION}; retry after the rollout." >&2
+		exit 1
 	fi
 
 	case "$url" in
@@ -126,9 +134,12 @@ echo "Version ${VERSION} (${#files[@]} artifacts)"
 outdir="antigravity-${VERSION}"
 mkdir -p "$outdir"
 cd "$outdir"
+stage_dir="$(mktemp -d .download.XXXXXXXX)"
+trap 'rm -rf "$stage_dir"' EXIT
 
 sums_file="antigravity-${VERSION}-SHA512SUMS.txt"
-: >"$sums_file"
+sums_path="$stage_dir/.sums"
+: >"$sums_path"
 
 for i in "${!files[@]}"; do
 	file="${files[i]}"
@@ -139,26 +150,34 @@ for i in "${!files[@]}"; do
 	# Skip only when the existing file already matches the advertised digest.
 	if [[ -f $file && "$(sha512_of "$file")" == "$digest" ]]; then
 		echo "  already complete, skipping"
-		printf '%s  %s\n' "$digest" "$file" >>"$sums_file"
+		printf '%s  %s\n' "$digest" "$file" >>"$sums_path"
 		continue
 	fi
 
+	part="$stage_dir/$file"
 	curl -fL --progress-bar -C - -R \
 		--proto '=https' --proto-redir '=https' --tlsv1.2 --max-redirs 3 \
 		--retry 3 --retry-delay 2 --connect-timeout 15 \
-		--url "$url" -o "$file"
+		--url "$url" -o "$part"
 
-	actual="$(sha512_of "$file")"
+	actual="$(sha512_of "$part")"
 	if [[ $actual != "$digest" ]]; then
 		echo "Error: checksum mismatch for ${file}" >&2
 		echo "  expected ${digest}" >&2
 		echo "  actual   ${actual}" >&2
-		echo "  delete the file and re-run to download it fresh." >&2
+		echo "  re-run to download it fresh." >&2
 		exit 1
 	fi
 	echo "  verified sha512"
-	printf '%s  %s\n' "$digest" "$file" >>"$sums_file"
+	mv -f "$part" .
+	printf '%s  %s\n' "$digest" "$file" >>"$sums_path"
 done
+
+if [[ -d "$sums_file" ]]; then
+	echo "Error: destination is a directory: $sums_file." >&2
+	exit 1
+fi
+mv -f "$sums_path" "$sums_file"
 
 echo
 echo "SHA512 sums written to ${outdir}/${sums_file}"

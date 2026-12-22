@@ -158,7 +158,10 @@ sums_file="claude-desktop-${version}-sha256sums.txt"
 if ! $dry_run; then
 	mkdir -p "$outdir"
 	cd "$outdir"
-	: >"$sums_file"
+	stage_dir="$(mktemp -d .download.XXXXXXXX)"
+	trap 'rm -rf "$stage_dir"' EXIT
+	sums_path="$stage_dir/.sums"
+	: >"$sums_path"
 fi
 
 for target in "${targets[@]}"; do
@@ -187,16 +190,18 @@ for target in "${targets[@]}"; do
 	if [[ -f $file && "$(wc -c <"$file" | tr -dc '0-9')" == "$size" ]] &&
 		{ [[ ! $etag =~ ^[0-9a-f]{32}$ ]] || [[ "$(md5_of "$file" || true)" == "$etag" ]]; }; then
 		echo "  already complete, skipping"
-		printf '%s  %s\n' "$(sha256_of "$file")" "$file" >>"$sums_file"
+		actual="$(sha256_of "$file")"
+		printf '%s  %s\n' "$actual" "$file" >>"$sums_path"
 		continue
 	fi
 
+	part="$stage_dir/$file"
 	curl -fL --progress-bar -C - -R \
 		--proto '=https' --proto-redir '=https' --tlsv1.2 --max-redirs 3 \
 		--retry 3 --retry-delay 2 --connect-timeout 15 \
-		--url "$url" -o "$file"
+		--url "$url" -o "$part"
 
-	actual_size="$(wc -c <"$file" | tr -dc '0-9')"
+	actual_size="$(wc -c <"$part" | tr -dc '0-9')"
 	if [[ $actual_size != "$size" ]]; then
 		echo "Error: size mismatch for ${file}: expected ${size}, got ${actual_size}." >&2
 		exit 1
@@ -208,12 +213,12 @@ for target in "${targets[@]}"; do
 		if ((${#md5[@]} == 0)); then
 			echo "  no md5 tool; size verified only"
 		else
-			actual_md5="$(md5_of "$file")"
+			actual_md5="$(md5_of "$part")"
 			if [[ $actual_md5 != "$etag" ]]; then
 				echo "Error: ETag mismatch for ${file}" >&2
 				echo "  expected ${etag}" >&2
 				echo "  actual   ${actual_md5}" >&2
-				echo "  delete the file and re-run to download it fresh." >&2
+				echo "  re-run to download it fresh." >&2
 				exit 1
 			fi
 			echo "  verified md5 ${etag} and ${size} bytes"
@@ -222,7 +227,9 @@ for target in "${targets[@]}"; do
 		echo "  no usable ETag; verified ${size} bytes"
 	fi
 
-	printf '%s  %s\n' "$(sha256_of "$file")" "$file" >>"$sums_file"
+	actual="$(sha256_of "$part")"
+	mv -f "$part" .
+	printf '%s  %s\n' "$actual" "$file" >>"$sums_path"
 done
 
 if $dry_run; then
@@ -230,6 +237,12 @@ if $dry_run; then
 	echo "Dry run; nothing was downloaded."
 	exit 0
 fi
+
+if [[ -d "$sums_file" ]]; then
+	echo "Error: destination is a directory: $sums_file." >&2
+	exit 1
+fi
+mv -f "$sums_path" "$sums_file"
 
 echo
 echo "Locally computed SHA256 sums written to ${outdir}/${sums_file}"

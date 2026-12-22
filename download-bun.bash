@@ -87,6 +87,8 @@ sha256_of() {
 
 tmpdir="$(mktemp -d)"
 trap 'rm -rf "$tmpdir"' EXIT
+stage_dir="$(mktemp -d .download.XXXXXXXX)"
+trap 'rm -rf "$tmpdir" "$stage_dir"' EXIT
 
 # --- choosing the build ------------------------------------------------------
 
@@ -194,13 +196,13 @@ get_json() {
 	cat "$body"
 }
 
-# Download $1 to $2 via a .part file, then check size $3 and digest $4 before
+# Download $1 to $2 via a temporary file, then check size $3 and digest $4 before
 # renaming it into place, so a failed or corrupt download never looks done.
 download() {
 	local url="$1" dest="$2" size="$3" digest="$4" protos part received actual
 	protos="$(allowed_protocols "$url")" ||
 		die "refusing to download non-HTTPS URL ${url}"
-	part="${dest}.part"
+	part="$stage_dir/$dest"
 
 	local progress=(-sS)
 	[[ -t 2 ]] && progress=(--progress-bar)
@@ -226,7 +228,7 @@ download() {
   expected ${digest}
   actual   ${actual}"
 	fi
-	mv -f "$part" "$dest"
+	mv -f "$part" .
 }
 
 # --- main --------------------------------------------------------------------
@@ -281,7 +283,7 @@ for target in "${targets[@]}"; do
 	file="bun-v${version}-${target}.zip"
 	echo "Bun ${version} for ${target}: ${file} ($(((size + MIB / 2) / MIB)) MiB)"
 
-	if [[ -f $file && "$(sha256_of "$file")" == "$digest" ]]; then
+	if [[ -f $file && "$(wc -c <"$file" | tr -d ' ')" == "$size" && "$(sha256_of "$file")" == "$digest" ]]; then
 		echo "  already downloaded and verified, skipping"
 	else
 		download "$url" "$file" "$size" "$digest"

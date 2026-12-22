@@ -4,6 +4,7 @@ use warnings;
 
 use Digest::SHA;
 use File::Path qw(make_path);
+use File::Temp qw(tempdir);
 use HTTP::Tiny;
 use IO::Uncompress::Gunzip qw($GunzipError);
 use IO::Uncompress::Unzip  qw($UnzipError);
@@ -434,9 +435,11 @@ printf "Downloading version %s (%d platforms)...\n", $VERSION,
 my $outdir = "cursor-agent-$VERSION";
 make_path($outdir);
 chdir $outdir or fail("cannot cd to $outdir: $!");
+my $stage_dir = tempdir( ".download.XXXXXXXX", DIR => ".", CLEANUP => 1 );
 
 my $sums_file = "cursor-agent-$VERSION-sha256sums.txt";
-open my $sums, '>', $sums_file or fail("cannot write $sums_file: $!");
+my $sums_path = "$stage_dir/.sums";
+open my $sums, '>', $sums_path or fail("cannot write $sums_file: $!");
 $sums->autoflush(1);
 
 for my $platform (@PLATFORMS) {
@@ -454,10 +457,10 @@ for my $platform (@PLATFORMS) {
 
     # No digest to compare against, so fall back to the advertised size, and
     # require the archive to still be readable before trusting it.
+    my $remote_size = remote_size_of($url);
+    fail("no size reported for $url.") if $remote_size eq '';
     if ( -f $file ) {
-        my $remote_size = remote_size_of($url);
-        if (   $remote_size ne ''
-            && ( -s $file // 0 ) == $remote_size
+        if (   ( -s $file // 0 ) == $remote_size
             && archive_ok($file) )
         {
             say '  already complete, skipping';
@@ -466,21 +469,28 @@ for my $platform (@PLATFORMS) {
         }
     }
 
-    download( $url, $file );
+    my $part = "$stage_dir/$file";
+    download( $url, $part );
 
-    if ( !archive_ok($file) ) {
+    my $actual_size = -s $part // 0;
+    fail("size mismatch for $file: expected $remote_size, got $actual_size.")
+        if $actual_size != $remote_size;
+    if ( !archive_ok($part) ) {
         print STDERR "Error: $file did not decompress cleanly;",
             " the download may be corrupt.\n",
-            "  delete the file and re-run to download it fresh.\n";
+            "  re-run to download it fresh.\n";
         exit 1;
     }
 
-    my $digest = sha256_of($file);
+    my $digest = sha256_of($part);
     say "  ok $digest";
+    rename $part, $file or fail("cannot publish $file: $!");
     print {$sums} "$digest  $file\n";
 }
 
 close $sums or fail("cannot write $sums_file: $!");
+
+rename $sums_path, $sums_file or fail("cannot publish $sums_file: $!");
 
 say '';
 say "SHA256 sums written to $outdir/$sums_file";

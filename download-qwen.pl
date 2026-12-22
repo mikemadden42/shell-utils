@@ -4,6 +4,7 @@ use warnings;
 
 use Digest::SHA;
 use File::Path qw(make_path);
+use File::Temp qw(tempdir);
 use HTTP::Tiny;
 use Time::Local qw(timegm);
 
@@ -247,15 +248,18 @@ my $base = "$release_base/$version_path";
 my $outdir = "qwen-code-$VERSION";
 make_path($outdir);
 chdir $outdir or fail("cannot cd to $outdir: $!");
+my $stage_dir = tempdir( ".download.XXXXXXXX", DIR => ".", CLEANUP => 1 );
 
 say "Fetching SHA256SUMS for $version_path...";
 my $listing = get_text("$base/SHA256SUMS");
-open my $fh, '>:raw', 'SHA256SUMS' or fail("cannot write SHA256SUMS: $!");
+my $upstream_path = "$stage_dir/.upstream-sums";
+open my $fh, '>:raw', $upstream_path or fail("cannot write SHA256SUMS: $!");
 print {$fh} $listing;
 close $fh or fail("cannot write SHA256SUMS: $!");
 fail('SHA256SUMS is empty or missing.') if $listing eq '';
 
 # SHA256SUMS drives the mirror: one "<sha256>  [*]<name>" line per archive.
+my $mirrored = 0;
 for my $line ( split /^/m, $listing ) {
     my ( $hash, $name ) = sums_entry($line) or next;
     fail("malformed SHA256SUMS line for '$name'.")
@@ -270,21 +274,28 @@ for my $line ( split /^/m, $listing ) {
     # Skip only when the existing file already matches the advertised digest.
     if ( -f $name && sha256_of($name) eq $hash ) {
         say '  already complete, skipping';
+        $mirrored++;
         next;
     }
 
-    download( "$base/$name", $name );
+    my $part = "$stage_dir/$name";
+    download( "$base/$name", $part );
 
-    my $actual = sha256_of($name);
+    my $actual = sha256_of($part);
     if ( $actual ne $hash ) {
         print STDERR "Error: checksum mismatch for $name\n",
             "  expected $hash\n",
             "  actual   $actual\n",
-            "  delete the file and re-run to download it fresh.\n";
+            "  re-run to download it fresh.\n";
         exit 1;
     }
+    rename $part, $name or fail("cannot publish $name: $!");
     say "  verified $hash";
+    $mirrored++;
 }
+
+fail('SHA256SUMS listed no archives.') if !$mirrored;
+rename $upstream_path, 'SHA256SUMS' or fail("cannot publish SHA256SUMS: $!");
 
 say '';
 say "SHA256SUMS written to $outdir/SHA256SUMS";

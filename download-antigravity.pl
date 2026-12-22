@@ -4,6 +4,7 @@ use warnings;
 
 use Digest::SHA;
 use File::Path qw(make_path);
+use File::Temp qw(tempdir);
 use HTTP::Tiny;
 use JSON::PP;
 use Time::Local qw(timegm);
@@ -234,12 +235,13 @@ my @artifacts;
 say "Fetching manifests from $base_url...";
 for my $platform (@PLATFORMS) {
 
-    # A missing manifest is expected, and this loop reports it itself, so
-    # there is no separate error for the failed request.
     my $res = $api->get("$base_url/manifests/$platform.json");
     if ( !$res->{success} ) {
-        say "  [$platform] manifest unavailable, skipping";
-        next;
+        if ( $res->{status} == 404 && $platform =~ /_musl\z/ ) {
+            say "  [$platform] manifest unavailable (HTTP 404), skipping";
+            next;
+        }
+        fail("could not fetch manifest for $platform: " . describe($res));
     }
     my $manifest = eval { $json->decode( $res->{content} ) };
     $manifest = {} if ref $manifest ne 'HASH';
@@ -247,8 +249,7 @@ for my $platform (@PLATFORMS) {
     my $url    = text_of( $manifest->{url} );
     my $digest = text_of( $manifest->{sha512} );
     if ( $url eq '' || $digest eq '' ) {
-        say "  [$platform] malformed manifest, skipping";
-        next;
+        fail("malformed manifest for $platform.");
     }
     fail("bad version '$ver' for $platform.")
         if $ver !~ /^[0-9]+\.[0-9]+\.[0-9]+(?:[.+-][A-Za-z0-9._+-]+)?\z/;
@@ -257,8 +258,7 @@ for my $platform (@PLATFORMS) {
         $VERSION = $ver;
     }
     elsif ( $ver ne $VERSION ) {
-        say "  [$platform] version $ver differs from $VERSION, skipping";
-        next;
+        fail("$platform version $ver differs from $VERSION; retry after the rollout.");
     }
 
     my $ext =
@@ -282,9 +282,11 @@ printf "Version %s (%d artifacts)\n", $VERSION, scalar @artifacts;
 my $outdir = "antigravity-$VERSION";
 make_path($outdir);
 chdir $outdir or fail("cannot cd to $outdir: $!");
+my $stage_dir = tempdir( ".download.XXXXXXXX", DIR => ".", CLEANUP => 1 );
 
 my $sums_file = "antigravity-$VERSION-SHA512SUMS.txt";
-open my $sums, '>', $sums_file or fail("cannot write $sums_file: $!");
+my $sums_path = "$stage_dir/.sums";
+open my $sums, '>', $sums_path or fail("cannot write $sums_file: $!");
 $sums->autoflush(1);
 
 for my $artifact (@artifacts) {
@@ -298,21 +300,25 @@ for my $artifact (@artifacts) {
         next;
     }
 
-    download( $artifact->{url}, $file );
+    my $part = "$stage_dir/$file";
+    download( $artifact->{url}, $part );
 
-    my $actual = sha512_of($file);
+    my $actual = sha512_of($part);
     if ( $actual ne $digest ) {
         print STDERR "Error: checksum mismatch for $file\n",
             "  expected $digest\n",
             "  actual   $actual\n",
-            "  delete the file and re-run to download it fresh.\n";
+            "  re-run to download it fresh.\n";
         exit 1;
     }
     say '  verified sha512';
+    rename $part, $file or fail("cannot publish $file: $!");
     print {$sums} "$digest  $file\n";
 }
 
 close $sums or fail("cannot write $sums_file: $!");
+
+rename $sums_path, $sums_file or fail("cannot publish $sums_file: $!");
 
 say '';
 say "SHA512 sums written to $outdir/$sums_file";

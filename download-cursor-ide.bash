@@ -130,22 +130,26 @@ extension_of() {
 
 echo "Querying ${API_URL} (${TRACK})..."
 for platform in "${PLATFORMS[@]}"; do
-	if ! info="$(curl -fsSL --connect-timeout 10 --max-time 30 \
-		"${API_URL}?platform=${platform}&releaseTrack=${TRACK}" 2>/dev/null)"; then
-		echo "  [${platform}] no download link, skipping"
+	if ! response="$(curl -sSL --connect-timeout 10 --max-time 30 --write-out $'\n%{http_code}' \
+		--url "${API_URL}?platform=${platform}&releaseTrack=${TRACK}")"; then
+		fail "could not fetch download link for ${platform}."
+	fi
+	status="${response##*$'\n'}"
+	if [[ $status == 400 || $status == 404 ]]; then
+		echo "  [${platform}] no download link (HTTP ${status}), skipping"
 		continue
 	fi
+	[[ $status == 200 ]] || fail "download link for ${platform} returned HTTP ${status}."
+	info="${response%$'\n'*}"
 	ver="$(jq -r '.version // empty' <<<"$info")"
 	commit="$(jq -r '.commitSha // empty' <<<"$info")"
 	if [[ ! $ver =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || ! $commit =~ ^[0-9a-f]{40}$ ]]; then
-		echo "  [${platform}] no release on the ${TRACK} track, skipping"
-		continue
+		fail "malformed release entry for ${platform} on the ${TRACK} track."
 	fi
 	if [[ -z $VERSION ]]; then
 		VERSION="$ver" COMMIT="$commit"
 	elif [[ $ver != "$VERSION" || $commit != "$COMMIT" ]]; then
-		echo "  [${platform}] release ${ver} (${commit:0:7}) differs from ${VERSION}, skipping"
-		continue
+		fail "${platform} release ${ver} (${commit:0:7}) differs from ${VERSION} (${COMMIT:0:7}); retry after the rollout."
 	fi
 
 	url="$(jq -r '.downloadUrl // empty' <<<"$info")"
@@ -165,9 +169,12 @@ echo "Version ${VERSION}, commit ${COMMIT:0:7} (${#files[@]} installers)"
 outdir="cursor-ide-${VERSION}"
 mkdir -p "$outdir"
 cd "$outdir"
+stage_dir="$(mktemp -d .download.XXXXXXXX)"
+trap 'rm -rf "$stage_dir"' EXIT
 
 sums_file="cursor-ide-${VERSION}-sha256sums.txt"
-: >"$sums_file"
+sums_path="$stage_dir/.sums"
+: >"$sums_path"
 
 for i in "${!files[@]}"; do
 	file="${files[i]}"
@@ -178,32 +185,42 @@ for i in "${!files[@]}"; do
 	# Skip only when the existing file already has the advertised size and ETag.
 	if [[ -f $file && "$(size_of "$file")" == "$size" ]] && etag_matches "$file" "$etag"; then
 		echo "  already complete, skipping"
-		printf '%s  %s\n' "$(sha256_of "$file")" "$file" >>"$sums_file"
+		actual="$(sha256_of "$file")"
+		printf '%s  %s\n' "$actual" "$file" >>"$sums_path"
 		continue
 	fi
 
+	part="$stage_dir/$file"
 	curl -fL --progress-bar -C - -R \
 		--proto '=https' --proto-redir '=https' --tlsv1.2 --max-redirs 3 \
 		--retry 3 --retry-delay 2 --connect-timeout 15 \
-		--url "${urls[i]}" -o "$file"
+		--url "${urls[i]}" -o "$part"
 	# curl 8.14 exits 0 when --retry meets an HTTP error it does not retry,
 	# leaving no file behind.
-	[[ -f $file ]] || fail "download of ${file} failed."
+	[[ -f $part ]] || fail "download of ${file} failed."
 
-	actual_size="$(size_of "$file")"
+	actual_size="$(size_of "$part")"
 	if [[ $actual_size != "$size" ]]; then
 		echo "Error: size mismatch for ${file}: expected ${size}, got ${actual_size}." >&2
-		echo "  delete the file and re-run to download it fresh." >&2
+		echo "  re-run to download it fresh." >&2
 		exit 1
 	fi
-	if ! etag_matches "$file" "$etag"; then
+	if ! etag_matches "$part" "$etag"; then
 		echo "Error: ${file} does not match its ETag ${etag}." >&2
-		echo "  delete the file and re-run to download it fresh." >&2
+		echo "  re-run to download it fresh." >&2
 		exit 1
 	fi
 	echo "  size and ETag matched; no upstream checksum to verify"
-	printf '%s  %s\n' "$(sha256_of "$file")" "$file" >>"$sums_file"
+	actual="$(sha256_of "$part")"
+	mv -f "$part" .
+	printf '%s  %s\n' "$actual" "$file" >>"$sums_path"
 done
+
+if [[ -d "$sums_file" ]]; then
+	echo "Error: destination is a directory: $sums_file." >&2
+	exit 1
+fi
+mv -f "$sums_path" "$sums_file"
 
 echo
 echo "SHA256 sums written to ${outdir}/${sums_file}"

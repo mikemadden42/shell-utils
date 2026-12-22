@@ -57,24 +57,38 @@ if [[ ! $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+([.+-][A-Za-z0-9._+-]+)?$ ]]; then
 	echo "Error: manifest has no usable version." >&2
 	exit 1
 fi
+if [[ $VERSION != "$version" ]]; then
+	echo "Error: manifest version '${VERSION}' does not match requested ${version}." >&2
+	exit 1
+fi
+if ! platforms="$(jq -er '.platforms | select(type == "object" and length > 0) | keys[]' <<<"$manifest")" || [[ -z $platforms ]]; then
+	echo "Error: manifest lists no usable platforms." >&2
+	exit 1
+fi
 
 outdir="kimi-code-${VERSION}"
 mkdir -p "$outdir"
 cd "$outdir"
+stage_dir="$(mktemp -d .download.XXXXXXXX)"
+trap 'rm -rf "$stage_dir"' EXIT
 
 sums_file="kimi-code-${VERSION}-sha256sums.txt"
-: >"$sums_file"
+sums_path="$stage_dir/.sums"
+: >"$sums_path"
 
 # Mirror whatever platforms the manifest publishes (keys are sorted: darwin,
 # linux, then win32), so newly added targets are picked up automatically.
 while IFS= read -r platform; do
-	[[ -n $platform ]] || continue
+	[[ -n $platform ]] || {
+		echo "Error: empty platform in manifest." >&2
+		exit 1
+	}
 	entry="$(jq -c --arg p "$platform" '.platforms[$p]' <<<"$manifest")"
 	filename="$(jq -r '.filename // empty' <<<"$entry")"
 	checksum="$(jq -r '.checksum // empty' <<<"$entry")"
 	if [[ -z $filename ]]; then
-		echo "[${platform}] no filename in manifest, skipping"
-		continue
+		echo "Error: no filename in manifest for ${platform}." >&2
+		exit 1
 	fi
 	if [[ ! $filename =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ || $filename == "$sums_file" ]]; then
 		echo "Error: unsafe filename for ${platform}: ${filename}." >&2
@@ -90,28 +104,36 @@ while IFS= read -r platform; do
 	# Skip only when the existing file already matches the advertised digest.
 	if [[ -f $filename && "$(sha256_of "$filename")" == "$checksum" ]]; then
 		echo "  already complete, skipping"
-		printf '%s  %s\n' "$checksum" "$filename" >>"$sums_file"
+		printf '%s  %s\n' "$checksum" "$filename" >>"$sums_path"
 		continue
 	fi
 
+	part="$stage_dir/$filename"
 	curl -fL --progress-bar -C - -R \
 		--proto '=https' --proto-redir '=https' --tlsv1.2 --max-redirs 3 \
 		--retry 3 --retry-delay 2 --connect-timeout 15 \
-		"${BINARY_BASE}/${VERSION}/${filename}" -o "$filename"
+		"${BINARY_BASE}/${VERSION}/${filename}" -o "$part"
 
-	actual="$(sha256_of "$filename")"
+	actual="$(sha256_of "$part")"
 	if [[ $actual != "$checksum" ]]; then
 		echo "Error: checksum mismatch for ${filename}" >&2
 		echo "  expected ${checksum}" >&2
 		echo "  actual   ${actual}" >&2
-		echo "  delete the file and re-run to download it fresh." >&2
+		echo "  re-run to download it fresh." >&2
 		exit 1
 	fi
 	echo "  verified ${checksum}"
-	printf '%s  %s\n' "$checksum" "$filename" >>"$sums_file"
+	mv -f "$part" .
+	printf '%s  %s\n' "$checksum" "$filename" >>"$sums_path"
 
 	[[ $filename == *.exe ]] || chmod +x "$filename"
-done < <(jq -r '.platforms | keys[]' <<<"$manifest")
+done <<<"$platforms"
+
+if [[ -d "$sums_file" ]]; then
+	echo "Error: destination is a directory: $sums_file." >&2
+	exit 1
+fi
+mv -f "$sums_path" "$sums_file"
 
 echo
 echo "SHA256 sums written to ${outdir}/${sums_file}"
