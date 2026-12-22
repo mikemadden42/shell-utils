@@ -5,6 +5,7 @@ use warnings;
 use Digest::MD5;
 use Digest::SHA;
 use File::Path qw(make_path);
+use File::Temp qw(tempdir);
 use HTTP::Tiny;
 use Time::Local qw(timegm);
 
@@ -319,12 +320,14 @@ say "Mirroring Claude desktop $version (build $build)...";
 
 my $outdir    = "claude-desktop-$version";
 my $sums_file = "claude-desktop-$version-sha256sums.txt";
-my $sums;
+my ( $sums, $stage_dir, $sums_path );
 
 if ( !$dry_run ) {
     make_path($outdir);
     chdir $outdir or fail("cannot cd to $outdir: $!");
-    open $sums, '>', $sums_file or fail("cannot write $sums_file: $!");
+    $stage_dir = tempdir( ".download.XXXXXXXX", DIR => ".", CLEANUP => 1 );
+    $sums_path = "$stage_dir/.sums";
+    open $sums, '>', $sums_path or fail("cannot write $sums_file: $!");
     $sums->autoflush(1);
 }
 
@@ -363,19 +366,20 @@ for my $target (@targets) {
         next;
     }
 
-    download( $url, $file, $size );
+    my $part = "$stage_dir/$file";
+    download( $url, $part, $size );
 
-    my $actual_size = -s $file // 0;
+    my $actual_size = -s $part // 0;
     fail("size mismatch for $file: expected $size, got $actual_size.")
         if $actual_size != $size;
 
     if ($md5_etag) {
-        my $actual_md5 = md5_of($file);
+        my $actual_md5 = md5_of($part);
         if ( $actual_md5 ne $etag ) {
             print STDERR "Error: ETag mismatch for $file\n",
                 "  expected $etag\n",
                 "  actual   $actual_md5\n",
-                "  delete the file and re-run to download it fresh.\n";
+                "  re-run to download it fresh.\n";
             exit 1;
         }
         say "  verified md5 $etag and $size bytes";
@@ -384,7 +388,9 @@ for my $target (@targets) {
         say "  no usable ETag; verified $size bytes";
     }
 
-    print {$sums} sha256_of($file) . "  $file\n";
+    my $actual = sha256_of($part);
+    rename $part, $file or fail("cannot publish $file: $!");
+    print {$sums} $actual . "  $file\n";
 }
 
 if ($dry_run) {
@@ -394,6 +400,8 @@ if ($dry_run) {
 }
 
 close $sums or fail("cannot write $sums_file: $!");
+
+rename $sums_path, $sums_file or fail("cannot publish $sums_file: $!");
 
 say '';
 say "Locally computed SHA256 sums written to $outdir/$sums_file";

@@ -68,9 +68,12 @@ echo "Mirroring ${#platforms[@]} artifacts..."
 outdir="muse-${VERSION}"
 mkdir -p "$outdir"
 cd "$outdir"
+stage_dir="$(mktemp -d .download.XXXXXXXX)"
+trap 'rm -rf "$stage_dir"' EXIT
 
 sums_file="muse-${VERSION}-sha256sums.txt"
-: >"$sums_file"
+sums_path="$stage_dir/.sums"
+: >"$sums_path"
 
 for platform in "${platforms[@]}"; do
 	artifact="$(jq -c --arg p "$platform" '.artifacts[$p]' <<<"$release_json")"
@@ -107,30 +110,43 @@ for platform in "${platforms[@]}"; do
 		local_size=$(wc -c <"$file" | tr -dc '0-9')
 		if [[ $local_size == "$size" && "$(sha256_of "$file")" == "$checksum" ]]; then
 			echo "  already complete, skipping"
-			printf '%s  %s\n' "$checksum" "$file" >>"$sums_file"
+			printf '%s  %s\n' "$checksum" "$file" >>"$sums_path"
 			continue
 		fi
 	fi
 
+	part="$stage_dir/$file"
 	curl -fL --progress-bar -C - -R \
 		--proto '=https' --proto-redir '=https' --tlsv1.2 --max-redirs 3 \
 		--retry 3 --retry-delay 2 --connect-timeout 15 \
 		--user-agent "$USER_AGENT" \
-		--url "$url" -o "$file"
+		--url "$url" -o "$part"
 
-	actual="$(sha256_of "$file")"
+	actual_size="$(wc -c <"$part" | tr -dc '0-9')"
+	if [[ $actual_size != "$size" ]]; then
+		echo "Error: size mismatch for ${file}: expected ${size}, got ${actual_size}." >&2
+		exit 1
+	fi
+	actual="$(sha256_of "$part")"
 	if [[ $actual != "$checksum" ]]; then
 		echo "Error: checksum mismatch for ${file}" >&2
 		echo "  expected ${checksum}" >&2
 		echo "  actual   ${actual}" >&2
-		echo "  delete the file and re-run to download it fresh." >&2
+		echo "  re-run to download it fresh." >&2
 		exit 1
 	fi
 	echo "  verified ${checksum}"
-	printf '%s  %s\n' "$checksum" "$file" >>"$sums_file"
+	mv -f "$part" .
+	printf '%s  %s\n' "$checksum" "$file" >>"$sums_path"
 
 	[[ $ext == .pkg ]] || chmod +x "$file"
 done
+
+if [[ -d "$sums_file" ]]; then
+	echo "Error: destination is a directory: $sums_file." >&2
+	exit 1
+fi
+mv -f "$sums_path" "$sums_file"
 
 echo
 echo "SHA256 sums written to ${outdir}/${sums_file}"

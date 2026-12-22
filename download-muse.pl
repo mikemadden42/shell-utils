@@ -4,6 +4,7 @@ use warnings;
 
 use Digest::SHA;
 use File::Path qw(make_path);
+use File::Temp qw(tempdir);
 use HTTP::Tiny;
 use JSON::PP;
 use Time::Local qw(timegm);
@@ -239,9 +240,11 @@ printf "Mirroring %d artifacts...\n", scalar @platforms;
 my $outdir = "muse-$VERSION";
 make_path($outdir);
 chdir $outdir or fail("cannot cd to $outdir: $!");
+my $stage_dir = tempdir( ".download.XXXXXXXX", DIR => ".", CLEANUP => 1 );
 
 my $sums_file = "muse-$VERSION-sha256sums.txt";
-open my $sums, '>', $sums_file or fail("cannot write $sums_file: $!");
+my $sums_path = "$stage_dir/.sums";
+open my $sums, '>', $sums_path or fail("cannot write $sums_file: $!");
 $sums->autoflush(1);
 
 # chmod +x: add execute wherever the umask allows it.
@@ -280,17 +283,22 @@ for my $platform (@platforms) {
         next;
     }
 
-    download( $url, $file, $size );
+    my $part = "$stage_dir/$file";
+    download( $url, $part, $size );
 
-    my $actual = sha256_of($file);
+    my $actual_size = -s $part // 0;
+    fail("size mismatch for $file: expected $size, got $actual_size.")
+        if $actual_size != $size;
+    my $actual = sha256_of($part);
     if ( $actual ne $checksum ) {
         print STDERR "Error: checksum mismatch for $file\n",
             "  expected $checksum\n",
             "  actual   $actual\n",
-            "  delete the file and re-run to download it fresh.\n";
+            "  re-run to download it fresh.\n";
         exit 1;
     }
     say "  verified $checksum";
+    rename $part, $file or fail("cannot publish $file: $!");
     print {$sums} "$checksum  $file\n";
 
     if ( $ext ne '.pkg' ) {
@@ -300,6 +308,8 @@ for my $platform (@platforms) {
 }
 
 close $sums or fail("cannot write $sums_file: $!");
+
+rename $sums_path, $sums_file or fail("cannot publish $sums_file: $!");
 
 say '';
 say "SHA256 sums written to $outdir/$sums_file";

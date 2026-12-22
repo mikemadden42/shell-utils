@@ -130,19 +130,27 @@ plats=() urls=() digests=() sizes=() files=()
 echo "Fetching manifests from ${BASE_URL}..."
 for platform in "${PLATFORMS[@]}"; do
 	manifest_url="$BASE_URL/manifest/latest-${platform}.yml"
-	# A missing manifest is expected (arm64-linux today), and this loop reports
-	# it itself, so suppress curl's own error rather than printing both.
-	if ! manifest="$(curl -fsSL --connect-timeout 10 --max-time 30 "$manifest_url" 2>/dev/null)"; then
-		echo "  [${platform}] manifest unavailable, skipping"
+	if ! response="$(curl -sSL --connect-timeout 10 --max-time 30 --write-out $'\n%{http_code}' --url "$manifest_url")"; then
+		echo "Error: could not fetch manifest for ${platform}." >&2
+		exit 1
+	fi
+	status="${response##*$'\n'}"
+	if [[ $status == 404 && $platform == arm64-linux ]]; then
+		echo "  [${platform}] manifest unavailable (HTTP 404), skipping"
 		continue
 	fi
+	if [[ $status != 200 ]]; then
+		echo "Error: manifest for ${platform} returned HTTP ${status}." >&2
+		exit 1
+	fi
+	manifest="${response%$'\n'*}"
 	# The Windows manifests are served with CRLF line endings.
 	manifest="${manifest//$'\r'/}"
 	ver="$(sed -n 's/^version: *//p' <<<"$manifest" | head -n 1)"
 	entries="$(manifest_files "$manifest")"
 	if [[ -z $entries ]]; then
-		echo "  [${platform}] manifest lists no files, skipping"
-		continue
+		echo "Error: manifest for ${platform} lists no files." >&2
+		exit 1
 	fi
 	if [[ ! $ver =~ ^[0-9]+\.[0-9]+\.[0-9]+([.+-][A-Za-z0-9._+-]+)?$ ]]; then
 		echo "Error: bad version '${ver}' for ${platform}." >&2
@@ -151,8 +159,8 @@ for platform in "${PLATFORMS[@]}"; do
 	if [[ -z $VERSION ]]; then
 		VERSION="$ver"
 	elif [[ $ver != "$VERSION" ]]; then
-		echo "  [${platform}] version ${ver} differs from ${VERSION}, skipping"
-		continue
+		echo "Error: ${platform} version ${ver} differs from ${VERSION}; retry after the rollout." >&2
+		exit 1
 	fi
 
 	while read -r url sha size; do
@@ -211,12 +219,22 @@ for extra in "${EXTRAS[@]}"; do
 	file="antigravity-desktop-${VERSION}-${platform}.${name#*.}"
 	listed "$file" && continue
 	url="$release_url/$path"
-	if ! headers="$(curl -fsSIL --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 30 --url "$url" 2>/dev/null)"; then
-		echo "  [${platform}] ${name} unavailable, skipping"
+	if ! response="$(curl -sSIL --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 30 --write-out $'\n%{http_code}' --url "$url")"; then
+		echo "Error: could not reach ${platform} ${name}." >&2
+		exit 1
+	fi
+	status="${response##*$'\n'}"
+	if [[ $status == 404 ]]; then
+		echo "  [${platform}] ${name} unavailable (HTTP 404), skipping"
 		continue
 	fi
+	if [[ $status != 200 ]]; then
+		echo "Error: ${platform} ${name} returned HTTP ${status}." >&2
+		exit 1
+	fi
+	headers="${response%$'\n'*}"
 	# With redirects there is one header block per hop; the last is the file's.
-	size="$(tr -d '\r' <<<"$headers" | awk 'tolower($1) == "content-length:" { n = $2 } END { print n }')"
+	size="$(tr -d '\r' <<<"$headers" | awk '/^HTTP\// { n = "" } tolower($1) == "content-length:" { n = $2 } END { print n }')"
 	if [[ ! $size =~ ^[0-9]+$ ]]; then
 		echo "Error: no size reported for ${url}." >&2
 		exit 1
@@ -234,9 +252,12 @@ echo "Version ${VERSION} (${#files[@]} artifacts)"
 outdir="antigravity-desktop-${VERSION}"
 mkdir -p "$outdir"
 cd "$outdir"
+stage_dir="$(mktemp -d .download.XXXXXXXX)"
+trap 'rm -rf "$stage_dir"' EXIT
 
 sums_file="antigravity-desktop-${VERSION}-SHA512SUMS.txt"
-: >"$sums_file"
+sums_path="$stage_dir/.sums"
+: >"$sums_path"
 
 for i in "${!files[@]}"; do
 	file="${files[i]}"
@@ -251,7 +272,7 @@ for i in "${!files[@]}"; do
 	if [[ ! -f $file ]]; then
 		:
 	elif [[ -n $digest ]]; then
-		if [[ "$(sha512_of "$file")" == "$digest" ]]; then
+		if [[ "$(size_of "$file")" == "$size" && "$(sha512_of "$file")" == "$digest" ]]; then
 			complete=1
 		fi
 	elif [[ "$(size_of "$file")" == "$size" ]] && intact "$file"; then
@@ -259,42 +280,51 @@ for i in "${!files[@]}"; do
 	fi
 	if ((complete)); then
 		echo "  already complete, skipping"
-		printf '%s  %s\n' "$(sha512_of "$file")" "$file" >>"$sums_file"
+		actual="$(sha512_of "$file")"
+		printf '%s  %s\n' "$actual" "$file" >>"$sums_path"
 		continue
 	fi
 
+	part="$stage_dir/$file"
 	curl -fL --progress-bar -C - -R \
 		--proto '=https' --proto-redir '=https' --tlsv1.2 --max-redirs 3 \
 		--retry 3 --retry-delay 2 --connect-timeout 15 \
-		--url "$url" -o "$file"
+		--url "$url" -o "$part"
 
-	actual_size="$(size_of "$file")"
+	actual_size="$(size_of "$part")"
 	if [[ $actual_size != "$size" ]]; then
 		echo "Error: size mismatch for ${file}: expected ${size}, got ${actual_size}." >&2
-		echo "  delete the file and re-run to download it fresh." >&2
+		echo "  re-run to download it fresh." >&2
 		exit 1
 	fi
-	actual="$(sha512_of "$file")"
+	actual="$(sha512_of "$part")"
 	if [[ -n $digest ]]; then
 		if [[ $actual != "$digest" ]]; then
 			echo "Error: checksum mismatch for ${file}" >&2
 			echo "  expected ${digest}" >&2
 			echo "  actual   ${actual}" >&2
-			echo "  delete the file and re-run to download it fresh." >&2
+			echo "  re-run to download it fresh." >&2
 			exit 1
 		fi
 		echo "  verified sha512"
-	elif ! intact "$file"; then
+	elif ! intact "$part"; then
 		echo "Error: ${file} does not decompress cleanly." >&2
-		echo "  delete the file and re-run to download it fresh." >&2
+		echo "  re-run to download it fresh." >&2
 		exit 1
 	elif [[ $file == *.tar.gz ]]; then
 		echo "  size matched and gzip test passed; no upstream checksum to verify"
 	else
 		echo "  size matched; no upstream checksum to verify"
 	fi
-	printf '%s  %s\n' "$actual" "$file" >>"$sums_file"
+	mv -f "$part" .
+	printf '%s  %s\n' "$actual" "$file" >>"$sums_path"
 done
+
+if [[ -d "$sums_file" ]]; then
+	echo "Error: destination is a directory: $sums_file." >&2
+	exit 1
+fi
+mv -f "$sums_path" "$sums_file"
 
 echo
 echo "SHA512 sums written to ${outdir}/${sums_file}"

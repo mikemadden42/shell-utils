@@ -75,9 +75,12 @@ echo "Downloading version ${VERSION} (${#platforms[@]} platforms)..."
 outdir="claude-${VERSION}"
 mkdir -p "$outdir"
 cd "$outdir"
+stage_dir="$(mktemp -d .download.XXXXXXXX)"
+trap 'rm -rf "$stage_dir"' EXIT
 
 sums_file="claude-${VERSION}-sha256sums.txt"
-: >"$sums_file"
+sums_path="$stage_dir/.sums"
+: >"$sums_path"
 
 files=()
 
@@ -104,37 +107,45 @@ for platform in "${platforms[@]}"; do
 	printf '[%s] %s (%s MiB)\n' "$platform" "$file" "$((size / 1048576))"
 
 	# Skip only when the existing file already matches the advertised checksum.
-	if [[ -f $file && "$(sha256_of "$file")" == "$digest" ]]; then
+	if [[ -f $file && "$(wc -c <"$file" | tr -dc '0-9')" == "$size" && "$(sha256_of "$file")" == "$digest" ]]; then
 		echo "  already complete, skipping"
-		printf '%s  %s\n' "$digest" "$file" >>"$sums_file"
+		printf '%s  %s\n' "$digest" "$file" >>"$sums_path"
 		files+=("$file")
 		continue
 	fi
 
+	part="$stage_dir/$file"
 	curl -fL --progress-bar -C - -R \
 		--proto '=https' --proto-redir '=https' --tlsv1.2 --max-redirs 3 \
 		--retry 3 --retry-delay 2 --connect-timeout 15 \
-		"$url" -o "$file"
+		"$url" -o "$part"
 
-	actual_size="$(wc -c <"$file" | tr -dc '0-9')"
+	actual_size="$(wc -c <"$part" | tr -dc '0-9')"
 	if [[ $actual_size != "$size" ]]; then
 		echo "Error: size mismatch for ${file}: expected ${size}, got ${actual_size}." >&2
 		exit 1
 	fi
-	actual="$(sha256_of "$file")"
+	actual="$(sha256_of "$part")"
 	if [[ $actual != "$digest" ]]; then
 		echo "Error: checksum mismatch for ${file}" >&2
 		echo "  expected ${digest}" >&2
 		echo "  actual   ${actual}" >&2
-		echo "  delete the file and re-run to download it fresh." >&2
+		echo "  re-run to download it fresh." >&2
 		exit 1
 	fi
 	echo "  verified ${digest}"
-	printf '%s  %s\n' "$digest" "$file" >>"$sums_file"
+	mv -f "$part" .
+	printf '%s  %s\n' "$digest" "$file" >>"$sums_path"
 	files+=("$file")
 done
 
 chmod +x "${files[@]}"
+
+if [[ -d "$sums_file" ]]; then
+	echo "Error: destination is a directory: $sums_file." >&2
+	exit 1
+fi
+mv -f "$sums_path" "$sums_file"
 
 echo
 echo "SHA256 sums written to ${outdir}/${sums_file}"

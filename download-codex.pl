@@ -4,6 +4,7 @@ use warnings;
 
 use Digest::SHA;
 use File::Path qw(make_path);
+use File::Temp qw(tempdir);
 use HTTP::Tiny;
 use JSON::PP;
 use Time::Local qw(timegm);
@@ -264,9 +265,11 @@ printf "Mirroring %d targets...\n", scalar @targets;
 my $outdir = "codex-$VERSION";
 make_path($outdir);
 chdir $outdir or fail("cannot cd to $outdir: $!");
+my $stage_dir = tempdir( ".download.XXXXXXXX", DIR => ".", CLEANUP => 1 );
 
 my $sums_file = "codex-$VERSION-SHA256SUMS.txt";
-open my $sums, '>', $sums_file or fail("cannot write $sums_file: $!");
+my $sums_path = "$stage_dir/.sums";
+open my $sums, '>', $sums_path or fail("cannot write $sums_file: $!");
 $sums->autoflush(1);
 
 for my $target (@targets) {
@@ -286,21 +289,25 @@ for my $target (@targets) {
         next;
     }
 
-    download( $url, $asset );
+    my $part = "$stage_dir/$asset";
+    download( $url, $part );
 
-    my $actual = sha256_of($asset);
+    my $actual = sha256_of($part);
     if ( $actual ne $digest ) {
         print STDERR "Error: checksum mismatch for $asset\n",
             "  expected $digest\n",
             "  actual   $actual\n",
-            "  delete the file and re-run to download it fresh.\n";
+            "  re-run to download it fresh.\n";
         exit 1;
     }
     say "  verified $digest";
+    rename $part, $asset or fail("cannot publish $asset: $!");
     print {$sums} "$digest  $asset\n";
 }
 
 close $sums or fail("cannot write $sums_file: $!");
+
+rename $sums_path, $sums_file or fail("cannot publish $sums_file: $!");
 
 say '';
 say "SHA256 sums written to $outdir/$sums_file";

@@ -211,9 +211,12 @@ echo "Version ${VERSION} (${#files[@]} artifacts)"
 outdir="chatgpt-desktop-${VERSION}"
 mkdir -p "$outdir"
 cd "$outdir"
+stage_dir="$(mktemp -d .download.XXXXXXXX)"
+trap 'rm -rf "$workspace" "$stage_dir"' EXIT
 
 sums_file="chatgpt-desktop-${VERSION}-SHA256SUMS.txt"
-: >"$sums_file"
+sums_path="$stage_dir/.sums"
+: >"$sums_path"
 
 # A file is complete when it has the advertised size and passes its check.
 complete() {
@@ -235,29 +238,31 @@ for i in "${!files[@]}"; do
 
 	if complete "$file" "$size" "$kind" "$check"; then
 		echo "  already complete, skipping"
-		printf '%s  %s\n' "$(sha256_of "$file")" "$file" >>"$sums_file"
+		actual="$(sha256_of "$file")"
+		printf '%s  %s\n' "$actual" "$file" >>"$sums_path"
 		continue
 	fi
 
+	part="$stage_dir/$file"
 	curl -fL --progress-bar -C - -R \
 		--proto '=https' --proto-redir '=https' --tlsv1.2 --max-redirs 3 \
 		--retry 3 --retry-delay 2 --connect-timeout 15 \
-		--url "${urls[i]}" -o "$file"
+		--url "${urls[i]}" -o "$part"
 	# curl 8.14 exits 0 when --retry meets an HTTP error it does not retry,
 	# leaving no file behind.
-	[[ -f $file ]] || fail "download of ${file} failed."
+	[[ -f $part ]] || fail "download of ${file} failed."
 
-	actual_size="$(size_of "$file")"
+	actual_size="$(size_of "$part")"
 	if [[ $actual_size != "$size" ]]; then
 		echo "Error: size mismatch for ${file}: expected ${size}, got ${actual_size}." >&2
-		echo "  delete the file and re-run to download it fresh." >&2
+		echo "  re-run to download it fresh." >&2
 		exit 1
 	fi
-	actual="$(sha256_of "$file")"
+	actual="$(sha256_of "$part")"
 	if [[ $kind == sparkle ]]; then
-		if ! verify_sparkle "$file" "$check"; then
+		if ! verify_sparkle "$part" "$check"; then
 			echo "Error: Sparkle signature verification failed for ${file}." >&2
-			echo "  delete the file and re-run to download it fresh." >&2
+			echo "  re-run to download it fresh." >&2
 			exit 1
 		fi
 		echo "  verified Ed25519 signature"
@@ -266,13 +271,20 @@ for i in "${!files[@]}"; do
 			echo "Error: checksum mismatch for ${file}" >&2
 			echo "  expected ${check}" >&2
 			echo "  actual   ${actual}" >&2
-			echo "  delete the file and re-run to download it fresh." >&2
+			echo "  re-run to download it fresh." >&2
 			exit 1
 		fi
 		echo "  verified sha256"
 	fi
-	printf '%s  %s\n' "$actual" "$file" >>"$sums_file"
+	mv -f "$part" .
+	printf '%s  %s\n' "$actual" "$file" >>"$sums_path"
 done
+
+if [[ -d "$sums_file" ]]; then
+	echo "Error: destination is a directory: $sums_file." >&2
+	exit 1
+fi
+mv -f "$sums_path" "$sums_file"
 
 echo
 echo "SHA256 sums written to ${outdir}/${sums_file}"

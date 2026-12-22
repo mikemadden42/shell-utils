@@ -64,16 +64,19 @@ base="${RELEASE_BASE}/${version_path}"
 outdir="qwen-code-${VERSION}"
 mkdir -p "$outdir"
 cd "$outdir"
+stage_dir="$(mktemp -d .download.XXXXXXXX)"
+trap 'rm -rf "$stage_dir"' EXIT
 
 echo "Fetching SHA256SUMS for ${version_path}..."
-curl -fsSL --connect-timeout 10 --max-time 30 "${base}/SHA256SUMS" -o SHA256SUMS
-[[ -s SHA256SUMS ]] || {
+curl -fsSL --connect-timeout 10 --max-time 30 "${base}/SHA256SUMS" -o "$stage_dir/.upstream-sums"
+[[ -s "$stage_dir/.upstream-sums" ]] || {
 	echo "Error: SHA256SUMS is empty or missing." >&2
 	exit 1
 }
 
 # SHA256SUMS drives the mirror: one "<sha256>  [*]<name>" line per archive.
-while read -r hash name <&3; do
+mirrored=0
+while read -r hash name <&3 || [[ -n $hash || -n $name ]]; do
 	[[ -n $hash ]] || continue
 	name="${name#\*}"    # binary-mode marker
 	name="${name%$'\r'}" # tolerate CRLF
@@ -92,24 +95,38 @@ while read -r hash name <&3; do
 	# Skip only when the existing file already matches the advertised digest.
 	if [[ -f $name && "$(sha256_of "$name")" == "$hash" ]]; then
 		echo "  already complete, skipping"
+		mirrored=$((mirrored + 1))
 		continue
 	fi
 
+	part="$stage_dir/$name"
 	curl -fL --progress-bar -C - -R \
 		--proto '=https' --proto-redir '=https' --tlsv1.2 --max-redirs 3 \
 		--retry 3 --retry-delay 2 --connect-timeout 15 \
-		"${base}/${name}" -o "$name"
+		"${base}/${name}" -o "$part"
 
-	actual="$(sha256_of "$name")"
+	actual="$(sha256_of "$part")"
 	if [[ $actual != "$hash" ]]; then
 		echo "Error: checksum mismatch for ${name}" >&2
 		echo "  expected ${hash}" >&2
 		echo "  actual   ${actual}" >&2
-		echo "  delete the file and re-run to download it fresh." >&2
+		echo "  re-run to download it fresh." >&2
 		exit 1
 	fi
+	mv -f "$part" .
 	echo "  verified ${hash}"
-done 3<SHA256SUMS
+	mirrored=$((mirrored + 1))
+done 3<"$stage_dir/.upstream-sums"
+
+if ((mirrored == 0)); then
+	echo "Error: SHA256SUMS listed no archives." >&2
+	exit 1
+fi
+if [[ -d SHA256SUMS ]]; then
+	echo "Error: destination is a directory: SHA256SUMS." >&2
+	exit 1
+fi
+mv -f "$stage_dir/.upstream-sums" SHA256SUMS
 
 echo
 echo "SHA256SUMS written to ${outdir}/SHA256SUMS"

@@ -4,6 +4,7 @@ use warnings;
 
 use Digest::SHA;
 use File::Path qw(make_path);
+use File::Temp qw(tempdir);
 use HTTP::Tiny;
 use JSON::PP;
 use Time::Local qw(timegm);
@@ -236,6 +237,8 @@ fail("manifest for $version is not a JSON object.")
 my $VERSION = text_of( $manifest->{version} );
 fail('manifest has no usable version.')
     if $VERSION !~ /^[0-9]+\.[0-9]+\.[0-9]+(?:[.+-][A-Za-z0-9._+-]+)?\z/;
+fail("manifest version '$VERSION' does not match requested $version.")
+    if $VERSION ne $version;
 
 my $entries = $manifest->{platforms};
 fail('manifest lists no platforms.')
@@ -244,9 +247,11 @@ fail('manifest lists no platforms.')
 my $outdir = "kimi-code-$VERSION";
 make_path($outdir);
 chdir $outdir or fail("cannot cd to $outdir: $!");
+my $stage_dir = tempdir( ".download.XXXXXXXX", DIR => ".", CLEANUP => 1 );
 
 my $sums_file = "kimi-code-$VERSION-sha256sums.txt";
-open my $sums, '>', $sums_file or fail("cannot write $sums_file: $!");
+my $sums_path = "$stage_dir/.sums";
+open my $sums, '>', $sums_path or fail("cannot write $sums_file: $!");
 $sums->autoflush(1);
 
 # chmod +x: add execute wherever the umask allows it.
@@ -255,15 +260,12 @@ my $exec_bits = 0111 & ~umask;
 # Mirror whatever platforms the manifest publishes (keys are sorted: darwin,
 # linux, then win32), so newly added targets are picked up automatically.
 for my $platform ( sort keys %$entries ) {
-    next if $platform eq '';
+    fail('empty platform in manifest.') if $platform eq '';
     my $entry =
         ref $entries->{$platform} eq 'HASH' ? $entries->{$platform} : {};
     my $filename = text_of( $entry->{filename} );
     my $checksum = text_of( $entry->{checksum} );
-    if ( $filename eq '' ) {
-        say "[$platform] no filename in manifest, skipping";
-        next;
-    }
+    fail("no filename in manifest for $platform.") if $filename eq '';
     fail("unsafe filename for $platform: $filename.")
         if $filename !~ /^[A-Za-z0-9][A-Za-z0-9._+-]*\z/
         || $filename eq $sums_file;
@@ -278,17 +280,19 @@ for my $platform ( sort keys %$entries ) {
         next;
     }
 
-    download( "$binary_base/$VERSION/$filename", $filename );
+    my $part = "$stage_dir/$filename";
+    download( "$binary_base/$VERSION/$filename", $part );
 
-    my $actual = sha256_of($filename);
+    my $actual = sha256_of($part);
     if ( $actual ne $checksum ) {
         print STDERR "Error: checksum mismatch for $filename\n",
             "  expected $checksum\n",
             "  actual   $actual\n",
-            "  delete the file and re-run to download it fresh.\n";
+            "  re-run to download it fresh.\n";
         exit 1;
     }
     say "  verified $checksum";
+    rename $part, $filename or fail("cannot publish $filename: $!");
     print {$sums} "$checksum  $filename\n";
 
     if ( $filename !~ /\.exe\z/ ) {
@@ -299,6 +303,8 @@ for my $platform ( sort keys %$entries ) {
 }
 
 close $sums or fail("cannot write $sums_file: $!");
+
+rename $sums_path, $sums_file or fail("cannot publish $sums_file: $!");
 
 say '';
 say "SHA256 sums written to $outdir/$sums_file";

@@ -4,6 +4,7 @@ use warnings;
 
 use Digest::SHA;
 use File::Path qw(make_path);
+use File::Temp qw(tempdir);
 use HTTP::Tiny;
 use Time::Local qw(timegm);
 
@@ -248,17 +249,20 @@ my $base = "$repo_url/releases/download/$tag";
 my $outdir = "copilot-cli-$VERSION";
 make_path($outdir);
 chdir $outdir or fail("cannot cd to $outdir: $!");
+my $stage_dir = tempdir( ".download.XXXXXXXX", DIR => ".", CLEANUP => 1 );
 
 say "Fetching SHA256SUMS.txt for $tag...";
 my $listing = get_text("$base/SHA256SUMS.txt");
-open my $fh, '>:raw', 'SHA256SUMS.txt'
+my $upstream_path = "$stage_dir/.upstream-sums";
+open my $fh, '>:raw', $upstream_path
     or fail("cannot write SHA256SUMS.txt: $!");
 print {$fh} $listing;
 close $fh or fail("cannot write SHA256SUMS.txt: $!");
 fail('SHA256SUMS.txt is empty or missing.') if $listing eq '';
 
 my $sums_file = "copilot-cli-$VERSION-SHA256SUMS.txt";
-open my $sums, '>', $sums_file or fail("cannot write $sums_file: $!");
+my $sums_path = "$stage_dir/.sums";
+open my $sums, '>', $sums_path or fail("cannot write $sums_file: $!");
 $sums->autoflush(1);
 
 # SHA256SUMS.txt drives the mirror: one "<sha256>  [*]<name>" line per asset.
@@ -285,23 +289,28 @@ for my $line ( split /^/m, $listing ) {
         next;
     }
 
-    download( "$base/$name", $name );
+    my $part = "$stage_dir/$name";
+    download( "$base/$name", $part );
 
-    my $actual = sha256_of($name);
+    my $actual = sha256_of($part);
     if ( $actual ne $hash ) {
         print STDERR "Error: checksum mismatch for $name\n",
             "  expected $hash\n",
             "  actual   $actual\n",
-            "  delete the file and re-run to download it fresh.\n";
+            "  re-run to download it fresh.\n";
         exit 1;
     }
     say "  verified $hash";
+    rename $part, $name or fail("cannot publish $name: $!");
     print {$sums} "$hash  $name\n";
     $mirrored++;
 }
 
 close $sums or fail("cannot write $sums_file: $!");
 fail('SHA256SUMS.txt listed no copilot-* assets.') if !$mirrored;
+
+rename $sums_path, $sums_file or fail("cannot publish $sums_file: $!");
+rename $upstream_path, 'SHA256SUMS.txt' or fail("cannot publish SHA256SUMS.txt: $!");
 
 say '';
 say "Mirrored $mirrored assets; SHA256 sums written to $outdir/$sums_file";

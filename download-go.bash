@@ -148,9 +148,12 @@ echo "${version} (${#names[@]} files, $((total / 1048576)) MiB)"
 outdir="$version"
 mkdir -p "$outdir"
 cd "$outdir"
+stage_dir="$(mktemp -d .download.XXXXXXXX)"
+trap 'rm -rf "$stage_dir"' EXIT
 
 sums_file="${version}-SHA256SUMS.txt"
-: >"$sums_file"
+sums_path="$stage_dir/.sums"
+: >"$sums_path"
 
 for i in "${!names[@]}"; do
 	file="${names[i]}"
@@ -159,37 +162,45 @@ for i in "${!names[@]}"; do
 	echo "${file} ($((size / 1048576)) MiB)"
 
 	# Skip only when the existing file already matches the published digest.
-	if [[ -f $file && "$(sha256_of "$file")" == "$digest" ]]; then
+	if [[ -f $file && "$(size_of "$file")" == "$size" && "$(sha256_of "$file")" == "$digest" ]]; then
 		echo "  already complete, skipping"
-		printf '%s  %s\n' "$digest" "$file" >>"$sums_file"
+		printf '%s  %s\n' "$digest" "$file" >>"$sums_path"
 		continue
 	fi
 
+	part="$stage_dir/$file"
 	curl -fL --progress-bar -C - -R \
 		--proto '=https' --proto-redir '=https' --tlsv1.2 --max-redirs 3 \
 		--retry 3 --retry-delay 2 --connect-timeout 15 \
-		"${DOWNLOAD_BASE}/${file}" -o "$file"
+		"${DOWNLOAD_BASE}/${file}" -o "$part"
 	# curl 8.14 exits 0 when --retry meets an HTTP error it does not retry,
 	# leaving no file behind.
-	[[ -f $file ]] || fail "download of ${file} failed."
+	[[ -f $part ]] || fail "download of ${file} failed."
 
-	actual_size="$(size_of "$file")"
+	actual_size="$(size_of "$part")"
 	if [[ $actual_size != "$size" ]]; then
 		echo "Error: size mismatch for ${file}: expected ${size}, got ${actual_size}." >&2
-		echo "  delete the file and re-run to download it fresh." >&2
+		echo "  re-run to download it fresh." >&2
 		exit 1
 	fi
-	actual="$(sha256_of "$file")"
+	actual="$(sha256_of "$part")"
 	if [[ $actual != "$digest" ]]; then
 		echo "Error: checksum mismatch for ${file}" >&2
 		echo "  expected ${digest}" >&2
 		echo "  actual   ${actual}" >&2
-		echo "  delete the file and re-run to download it fresh." >&2
+		echo "  re-run to download it fresh." >&2
 		exit 1
 	fi
 	echo "  verified sha256"
-	printf '%s  %s\n' "$digest" "$file" >>"$sums_file"
+	mv -f "$part" .
+	printf '%s  %s\n' "$digest" "$file" >>"$sums_path"
 done
+
+if [[ -d "$sums_file" ]]; then
+	echo "Error: destination is a directory: $sums_file." >&2
+	exit 1
+fi
+mv -f "$sums_path" "$sums_file"
 
 echo
 echo "SHA256 sums written to ${outdir}/${sums_file}"
