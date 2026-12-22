@@ -48,9 +48,17 @@ perl -MHTTP::Tiny -e 'print HTTP::Tiny->can_ssl ? "ok\n" : (HTTP::Tiny->can_ssl)
 ## Download mirrors
 
 The download scripts verify new artifacts in a temporary directory on the
-destination filesystem before moving them into place. They publish checksum
-lists only after the mirror completes successfully. If a download fails,
-rerun the script to fetch it afresh; artifacts already verified are reused.
+destination filesystem. They publish the artifacts and their checksum lists
+after every selected download passes verification and reject conflicting
+output filenames, including names differing only in case. If a download
+fails, the previous mirror stays intact. Rerun the script to fetch the missing
+or changed artifacts afresh; verified files are reused.
+
+The mirror scripts share publication helpers in `mirror-common.bash` and
+`MirrorPublish.pm`. Keep the helper alongside the scripts when copying them.
+Runs against the same output directory use a `.mirror-lock` symlink to prevent
+concurrent updates. If publication is interrupted and recovery files remain,
+the lock and staging directory are retained for recovery.
 
 ## Codex CLI
 

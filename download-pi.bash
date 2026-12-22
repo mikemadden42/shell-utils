@@ -1,6 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+script_path="${BASH_SOURCE[0]}"
+while [[ -L $script_path ]]; do
+	link="$(readlink "$script_path")"
+	if [[ $link == /* ]]; then
+		script_path="$link"
+	else
+		script_path="$(dirname "$script_path")/$link"
+	fi
+done
+# shellcheck source=mirror-common.bash
+source "$(dirname "$script_path")/mirror-common.bash"
+
 # Mirrors the pi coding agent ("pi") standalone builds. Each GitHub release
 # publishes a pi-<os>-<arch> archive per platform and a SHA256SUMS covering
 # them. This downloads every platform archive into pi-<version>/ and verifies
@@ -112,12 +124,14 @@ outdir="pi-${VERSION}"
 mkdir -p "$outdir"
 cd "$outdir"
 stage_dir="$(mktemp -d .download.XXXXXXXX)"
-trap 'rm -rf "$stage_dir"' EXIT
+trap 'cleanup_mirror_stage "$stage_dir"' EXIT
+lock_mirror "$stage_dir"
 
 sums_file="pi-${VERSION}-SHA256SUMS.txt"
 sums_path="$stage_dir/.sums"
 : >"$sums_path"
 
+check_mirror_names "$sums_file" "${files[@]}"
 for i in "${!names[@]}"; do
 	file="${files[i]}"
 	digest="${digests[i]}"
@@ -148,15 +162,10 @@ for i in "${!names[@]}"; do
 		exit 1
 	fi
 	echo "  verified sha256"
-	mv -f "$part" .
 	printf '%s  %s\n' "$digest" "$file" >>"$sums_path"
 done
 
-if [[ -d "$sums_file" ]]; then
-	echo "Error: destination is a directory: $sums_file." >&2
-	exit 1
-fi
-mv -f "$sums_path" "$sums_file"
+publish_mirror "$stage_dir" "$sums_path" "$sums_file"
 
 echo
 echo "SHA256 sums written to ${outdir}/${sums_file}"

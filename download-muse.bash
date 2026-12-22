@@ -1,6 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+script_path="${BASH_SOURCE[0]}"
+while [[ -L $script_path ]]; do
+	link="$(readlink "$script_path")"
+	if [[ $link == /* ]]; then
+		script_path="$link"
+	else
+		script_path="$(dirname "$script_path")/$link"
+	fi
+done
+# shellcheck source=mirror-common.bash
+source "$(dirname "$script_path")/mirror-common.bash"
+
 # Mirrors the muse ("Muse Code") platform binaries. The launcher script served
 # at api.meta.ai/muse-launcher.sh is only a bootstrapper; the real binaries are
 # resolved through two JSON manifests and live on lookaside.facebook.com. This
@@ -69,12 +81,14 @@ outdir="muse-${VERSION}"
 mkdir -p "$outdir"
 cd "$outdir"
 stage_dir="$(mktemp -d .download.XXXXXXXX)"
-trap 'rm -rf "$stage_dir"' EXIT
+trap 'cleanup_mirror_stage "$stage_dir"' EXIT
+lock_mirror "$stage_dir"
 
 sums_file="muse-${VERSION}-sha256sums.txt"
 sums_path="$stage_dir/.sums"
 : >"$sums_path"
 
+files=() plats=() urls=() digests=() sizes=() extensions=()
 for platform in "${platforms[@]}"; do
 	artifact="$(jq -c --arg p "$platform" '.artifacts[$p]' <<<"$release_json")"
 	url="$(jq -r '.url' <<<"$artifact")"
@@ -103,6 +117,22 @@ for platform in "${platforms[@]}"; do
 	fi
 	file="muse-${VERSION}-${platform}${ext}"
 
+	files+=("$file")
+	plats+=("$platform")
+	urls+=("$url")
+	digests+=("$checksum")
+	sizes+=("$size")
+	extensions+=("$ext")
+done
+
+check_mirror_names "$sums_file" "${files[@]}"
+for i in "${!files[@]}"; do
+	file="${files[i]}"
+	platform="${plats[i]}"
+	url="${urls[i]}"
+	checksum="${digests[i]}"
+	size="${sizes[i]}"
+	ext="${extensions[i]}"
 	printf '[%s] %s (%s bytes)\n' "$platform" "$file" "$size"
 
 	# Skip only when the existing file already matches the advertised digest.
@@ -136,17 +166,12 @@ for platform in "${platforms[@]}"; do
 		exit 1
 	fi
 	echo "  verified ${checksum}"
-	mv -f "$part" .
 	printf '%s  %s\n' "$checksum" "$file" >>"$sums_path"
 
-	[[ $ext == .pkg ]] || chmod +x "$file"
+	[[ $ext == .pkg ]] || chmod +x "$part"
 done
 
-if [[ -d "$sums_file" ]]; then
-	echo "Error: destination is a directory: $sums_file." >&2
-	exit 1
-fi
-mv -f "$sums_path" "$sums_file"
+publish_mirror "$stage_dir" "$sums_path" "$sums_file"
 
 echo
 echo "SHA256 sums written to ${outdir}/${sums_file}"

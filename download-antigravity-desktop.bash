@@ -1,6 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+script_path="${BASH_SOURCE[0]}"
+while [[ -L $script_path ]]; do
+	link="$(readlink "$script_path")"
+	if [[ $link == /* ]]; then
+		script_path="$link"
+	else
+		script_path="$(dirname "$script_path")/$link"
+	fi
+done
+# shellcheck source=mirror-common.bash
+source "$(dirname "$script_path")/mirror-common.bash"
+
 # Mirrors the Antigravity desktop app builds. The app updates itself with
 # electron-updater's generic provider: it reads latest-<arch>-<os>.yml from the
 # auto-updater's /manifest/ path, which lists the artifact to fetch with its
@@ -187,8 +199,8 @@ for platform in "${PLATFORMS[@]}"; do
 		esac
 		file="antigravity-desktop-${VERSION}-${platform}${ext}"
 		if listed "$file"; then
-			echo "  [${platform}] second ${ext:-artifact} listed, skipping ${url##*/}"
-			continue
+			echo "Error: conflicting mirror filename: ${file}." >&2
+			exit 1
 		fi
 
 		plats+=("$platform")
@@ -253,12 +265,14 @@ outdir="antigravity-desktop-${VERSION}"
 mkdir -p "$outdir"
 cd "$outdir"
 stage_dir="$(mktemp -d .download.XXXXXXXX)"
-trap 'rm -rf "$stage_dir"' EXIT
+trap 'cleanup_mirror_stage "$stage_dir"' EXIT
+lock_mirror "$stage_dir"
 
 sums_file="antigravity-desktop-${VERSION}-SHA512SUMS.txt"
 sums_path="$stage_dir/.sums"
 : >"$sums_path"
 
+check_mirror_names "$sums_file" "${files[@]}"
 for i in "${!files[@]}"; do
 	file="${files[i]}"
 	url="${urls[i]}"
@@ -316,15 +330,10 @@ for i in "${!files[@]}"; do
 	else
 		echo "  size matched; no upstream checksum to verify"
 	fi
-	mv -f "$part" .
 	printf '%s  %s\n' "$actual" "$file" >>"$sums_path"
 done
 
-if [[ -d "$sums_file" ]]; then
-	echo "Error: destination is a directory: $sums_file." >&2
-	exit 1
-fi
-mv -f "$sums_path" "$sums_file"
+publish_mirror "$stage_dir" "$sums_path" "$sums_file"
 
 echo
 echo "SHA512 sums written to ${outdir}/${sums_file}"

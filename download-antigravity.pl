@@ -4,7 +4,10 @@ use warnings;
 
 use Digest::SHA;
 use File::Path qw(make_path);
-use File::Temp qw(tempdir);
+use File::Temp ();
+use FindBin qw($RealBin);
+use lib $RealBin;
+use MirrorPublish qw(check_mirror_names lock_mirror publish_mirror);
 use HTTP::Tiny;
 use JSON::PP;
 use Time::Local qw(timegm);
@@ -282,13 +285,15 @@ printf "Version %s (%d artifacts)\n", $VERSION, scalar @artifacts;
 my $outdir = "antigravity-$VERSION";
 make_path($outdir);
 chdir $outdir or fail("cannot cd to $outdir: $!");
-my $stage_dir = tempdir( ".download.XXXXXXXX", DIR => ".", CLEANUP => 1 );
+my $stage_dir = File::Temp->newdir( ".download.XXXXXXXX", DIR => ".", CLEANUP => 1 );
+lock_mirror($stage_dir);
 
 my $sums_file = "antigravity-$VERSION-SHA512SUMS.txt";
 my $sums_path = "$stage_dir/.sums";
 open my $sums, '>', $sums_path or fail("cannot write $sums_file: $!");
 $sums->autoflush(1);
 
+check_mirror_names( $sums_file, map { $_->{file} } @artifacts );
 for my $artifact (@artifacts) {
     my ( $file, $digest ) = @$artifact{qw(file digest)};
     say "[$artifact->{platform}] $file";
@@ -312,13 +317,12 @@ for my $artifact (@artifacts) {
         exit 1;
     }
     say '  verified sha512';
-    rename $part, $file or fail("cannot publish $file: $!");
     print {$sums} "$digest  $file\n";
 }
 
 close $sums or fail("cannot write $sums_file: $!");
 
-rename $sums_path, $sums_file or fail("cannot publish $sums_file: $!");
+publish_mirror( $stage_dir, $sums_path, $sums_file );
 
 say '';
 say "SHA512 sums written to $outdir/$sums_file";

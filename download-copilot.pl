@@ -4,7 +4,10 @@ use warnings;
 
 use Digest::SHA;
 use File::Path qw(make_path);
-use File::Temp qw(tempdir);
+use File::Temp ();
+use FindBin qw($RealBin);
+use lib $RealBin;
+use MirrorPublish qw(check_mirror_names lock_mirror publish_mirror);
 use HTTP::Tiny;
 use Time::Local qw(timegm);
 
@@ -249,7 +252,8 @@ my $base = "$repo_url/releases/download/$tag";
 my $outdir = "copilot-cli-$VERSION";
 make_path($outdir);
 chdir $outdir or fail("cannot cd to $outdir: $!");
-my $stage_dir = tempdir( ".download.XXXXXXXX", DIR => ".", CLEANUP => 1 );
+my $stage_dir = File::Temp->newdir( ".download.XXXXXXXX", DIR => ".", CLEANUP => 1 );
+lock_mirror($stage_dir);
 
 say "Fetching SHA256SUMS.txt for $tag...";
 my $listing = get_text("$base/SHA256SUMS.txt");
@@ -266,7 +270,7 @@ open my $sums, '>', $sums_path or fail("cannot write $sums_file: $!");
 $sums->autoflush(1);
 
 # SHA256SUMS.txt drives the mirror: one "<sha256>  [*]<name>" line per asset.
-my $mirrored = 0;
+my @artifacts;
 for my $line ( split /^/m, $listing ) {
     my ( $hash, $name ) = sums_entry($line) or next;
     fail("malformed SHA256SUMS.txt line for '$name'.")
@@ -279,6 +283,14 @@ for my $line ( split /^/m, $listing ) {
         if $name !~ /^[A-Za-z0-9][A-Za-z0-9._+-]*\z/
         || $name eq $sums_file;
 
+    push @artifacts, [ $name, $hash ];
+}
+
+fail('checksum listing contains no matching assets.') if !@artifacts;
+check_mirror_names( 'SHA256SUMS.txt', $sums_file, map { $_->[0] } @artifacts );
+my $mirrored = 0;
+for my $artifact (@artifacts) {
+    my ( $name, $hash ) = @$artifact;
     say "[$name]";
 
     # Skip only when the existing file already matches the advertised digest.
@@ -301,7 +313,6 @@ for my $line ( split /^/m, $listing ) {
         exit 1;
     }
     say "  verified $hash";
-    rename $part, $name or fail("cannot publish $name: $!");
     print {$sums} "$hash  $name\n";
     $mirrored++;
 }
@@ -309,8 +320,7 @@ for my $line ( split /^/m, $listing ) {
 close $sums or fail("cannot write $sums_file: $!");
 fail('SHA256SUMS.txt listed no copilot-* assets.') if !$mirrored;
 
-rename $sums_path, $sums_file or fail("cannot publish $sums_file: $!");
-rename $upstream_path, 'SHA256SUMS.txt' or fail("cannot publish SHA256SUMS.txt: $!");
+publish_mirror( $stage_dir, $sums_path, $sums_file, $upstream_path, 'SHA256SUMS.txt' );
 
 say '';
 say "Mirrored $mirrored assets; SHA256 sums written to $outdir/$sums_file";

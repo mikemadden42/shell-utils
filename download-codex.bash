@@ -1,6 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+script_path="${BASH_SOURCE[0]}"
+while [[ -L $script_path ]]; do
+	link="$(readlink "$script_path")"
+	if [[ $link == /* ]]; then
+		script_path="$link"
+	else
+		script_path="$(dirname "$script_path")/$link"
+	fi
+done
+# shellcheck source=mirror-common.bash
+source "$(dirname "$script_path")/mirror-common.bash"
+
 # Mirrors the OpenAI Codex CLI standalone package archives. The official
 # install.sh resolves a release, downloads one codex-package-<target>.tar.gz
 # for the current platform, and unpacks it into ~/.codex. This downloads the
@@ -80,18 +92,26 @@ outdir="codex-${VERSION}"
 mkdir -p "$outdir"
 cd "$outdir"
 stage_dir="$(mktemp -d .download.XXXXXXXX)"
-trap 'rm -rf "$stage_dir"' EXIT
+trap 'cleanup_mirror_stage "$stage_dir"' EXIT
+lock_mirror "$stage_dir"
 
 sums_file="codex-${VERSION}-SHA256SUMS.txt"
 sums_path="$stage_dir/.sums"
 : >"$sums_path"
 
+assets=()
 for target in "${targets[@]}"; do
 	if [[ ! $target =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]]; then
 		echo "Error: unsafe target name ${target}." >&2
 		exit 1
 	fi
-	asset="codex-package-${target}.tar.gz"
+	assets+=("codex-package-${target}.tar.gz")
+done
+
+check_mirror_names "$sums_file" "${assets[@]}"
+for i in "${!assets[@]}"; do
+	target="${targets[i]}"
+	asset="${assets[i]}"
 	entry="$(jq -c --arg n "$asset" '.assets[] | select(.name == $n)' <<<"$metadata")"
 	url="$(jq -r '.browser_download_url' <<<"$entry")"
 	if [[ $url != https://* ]]; then
@@ -129,15 +149,10 @@ for target in "${targets[@]}"; do
 		exit 1
 	fi
 	echo "  verified ${digest}"
-	mv -f "$part" .
 	printf '%s  %s\n' "$digest" "$asset" >>"$sums_path"
 done
 
-if [[ -d "$sums_file" ]]; then
-	echo "Error: destination is a directory: $sums_file." >&2
-	exit 1
-fi
-mv -f "$sums_path" "$sums_file"
+publish_mirror "$stage_dir" "$sums_path" "$sums_file"
 
 echo
 echo "SHA256 sums written to ${outdir}/${sums_file}"

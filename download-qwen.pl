@@ -4,7 +4,10 @@ use warnings;
 
 use Digest::SHA;
 use File::Path qw(make_path);
-use File::Temp qw(tempdir);
+use File::Temp ();
+use FindBin qw($RealBin);
+use lib $RealBin;
+use MirrorPublish qw(check_mirror_names lock_mirror publish_mirror);
 use HTTP::Tiny;
 use Time::Local qw(timegm);
 
@@ -248,7 +251,8 @@ my $base = "$release_base/$version_path";
 my $outdir = "qwen-code-$VERSION";
 make_path($outdir);
 chdir $outdir or fail("cannot cd to $outdir: $!");
-my $stage_dir = tempdir( ".download.XXXXXXXX", DIR => ".", CLEANUP => 1 );
+my $stage_dir = File::Temp->newdir( ".download.XXXXXXXX", DIR => ".", CLEANUP => 1 );
+lock_mirror($stage_dir);
 
 say "Fetching SHA256SUMS for $version_path...";
 my $listing = get_text("$base/SHA256SUMS");
@@ -259,7 +263,7 @@ close $fh or fail("cannot write SHA256SUMS: $!");
 fail('SHA256SUMS is empty or missing.') if $listing eq '';
 
 # SHA256SUMS drives the mirror: one "<sha256>  [*]<name>" line per archive.
-my $mirrored = 0;
+my @artifacts;
 for my $line ( split /^/m, $listing ) {
     my ( $hash, $name ) = sums_entry($line) or next;
     fail("malformed SHA256SUMS line for '$name'.")
@@ -269,6 +273,14 @@ for my $line ( split /^/m, $listing ) {
         if $name !~ /^[A-Za-z0-9][A-Za-z0-9._+-]*\z/
         || $name eq 'SHA256SUMS';
 
+    push @artifacts, [ $name, $hash ];
+}
+
+fail('checksum listing contains no matching assets.') if !@artifacts;
+check_mirror_names( 'SHA256SUMS', map { $_->[0] } @artifacts );
+my $mirrored = 0;
+for my $artifact (@artifacts) {
+    my ( $name, $hash ) = @$artifact;
     say "[$name]";
 
     # Skip only when the existing file already matches the advertised digest.
@@ -289,13 +301,12 @@ for my $line ( split /^/m, $listing ) {
             "  re-run to download it fresh.\n";
         exit 1;
     }
-    rename $part, $name or fail("cannot publish $name: $!");
     say "  verified $hash";
     $mirrored++;
 }
 
 fail('SHA256SUMS listed no archives.') if !$mirrored;
-rename $upstream_path, 'SHA256SUMS' or fail("cannot publish SHA256SUMS: $!");
+publish_mirror( $stage_dir, $upstream_path, 'SHA256SUMS' );
 
 say '';
 say "SHA256SUMS written to $outdir/SHA256SUMS";

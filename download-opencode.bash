@@ -1,6 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+script_path="${BASH_SOURCE[0]}"
+while [[ -L $script_path ]]; do
+	link="$(readlink "$script_path")"
+	if [[ $link == /* ]]; then
+		script_path="$link"
+	else
+		script_path="$(dirname "$script_path")/$link"
+	fi
+done
+# shellcheck source=mirror-common.bash
+source "$(dirname "$script_path")/mirror-common.bash"
+
 # Mirrors the OpenCode CLI ("opencode") builds. The official install script
 # asks opencode.ai for the latest version and its npm package, then downloads
 # the per-platform package tarball (@opencode/cli-<target>) from the npm
@@ -144,12 +156,14 @@ outdir="opencode-${version}"
 mkdir -p "$outdir"
 cd "$outdir"
 stage_dir="$(mktemp -d .download.XXXXXXXX)"
-trap 'rm -rf "$stage_dir"' EXIT
+trap 'cleanup_mirror_stage "$stage_dir"' EXIT
+lock_mirror "$stage_dir"
 
 sums_file="opencode-${version}-SHA512SUMS.txt"
 sums_path="$stage_dir/.sums"
 : >"$sums_path"
 
+check_mirror_names "$sums_file" "${files[@]}"
 for i in "${!targets[@]}"; do
 	file="${files[i]}"
 	digest="${digests[i]}"
@@ -180,15 +194,10 @@ for i in "${!targets[@]}"; do
 		exit 1
 	fi
 	echo "  verified sha512"
-	mv -f "$part" .
 	printf '%s  %s\n' "$digest" "$file" >>"$sums_path"
 done
 
-if [[ -d "$sums_file" ]]; then
-	echo "Error: destination is a directory: $sums_file." >&2
-	exit 1
-fi
-mv -f "$sums_path" "$sums_file"
+publish_mirror "$stage_dir" "$sums_path" "$sums_file"
 
 echo
 echo "SHA512 sums written to ${outdir}/${sums_file}"

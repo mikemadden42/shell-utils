@@ -4,7 +4,10 @@ use warnings;
 
 use Digest::SHA;
 use File::Path qw(make_path);
-use File::Temp qw(tempdir);
+use File::Temp ();
+use FindBin qw($RealBin);
+use lib $RealBin;
+use MirrorPublish qw(check_mirror_names lock_mirror publish_mirror);
 use HTTP::Tiny;
 use JSON::PP;
 use Time::Local qw(timegm);
@@ -247,15 +250,16 @@ fail("metadata version $VERSION does not match requested $version.")
 # self-contained package: codex plus the codex-code-mode-host, rg, and — on
 # Linux — bwrap helpers). Deriving the list from the release means newly added
 # targets are picked up automatically instead of silently going unmirrored.
-# The first asset of each name wins, as the bash script's lookup does.
+# Duplicate asset names are rejected before downloads begin.
 my %assets;
 for my $entry (
     ref $metadata->{assets} eq 'ARRAY' ? @{ $metadata->{assets} } : () )
 {
     next if ref $entry ne 'HASH';
     my $name = text_of( $entry->{name} );
-    $assets{$name} //= $entry
-        if $name =~ /^codex-package-.+\.tar\.gz\z/s;
+    next if $name !~ /^codex-package-.+\.tar\.gz\z/s;
+    fail("conflicting mirror filename: $name.") if exists $assets{$name};
+    $assets{$name} = $entry;
 }
 my @targets = sort map {/^codex-package-(.+)\.tar\.gz\z/s} keys %assets;
 fail('release publishes no codex-package archives.') if !@targets;
@@ -265,13 +269,15 @@ printf "Mirroring %d targets...\n", scalar @targets;
 my $outdir = "codex-$VERSION";
 make_path($outdir);
 chdir $outdir or fail("cannot cd to $outdir: $!");
-my $stage_dir = tempdir( ".download.XXXXXXXX", DIR => ".", CLEANUP => 1 );
+my $stage_dir = File::Temp->newdir( ".download.XXXXXXXX", DIR => ".", CLEANUP => 1 );
+lock_mirror($stage_dir);
 
 my $sums_file = "codex-$VERSION-SHA256SUMS.txt";
 my $sums_path = "$stage_dir/.sums";
 open my $sums, '>', $sums_path or fail("cannot write $sums_file: $!");
 $sums->autoflush(1);
 
+check_mirror_names( $sums_file, keys %assets );
 for my $target (@targets) {
     fail("unsafe target name $target.")
         if $target !~ /^[A-Za-z0-9][A-Za-z0-9._+-]*\z/;
@@ -301,13 +307,12 @@ for my $target (@targets) {
         exit 1;
     }
     say "  verified $digest";
-    rename $part, $asset or fail("cannot publish $asset: $!");
     print {$sums} "$digest  $asset\n";
 }
 
 close $sums or fail("cannot write $sums_file: $!");
 
-rename $sums_path, $sums_file or fail("cannot publish $sums_file: $!");
+publish_mirror( $stage_dir, $sums_path, $sums_file );
 
 say '';
 say "SHA256 sums written to $outdir/$sums_file";
