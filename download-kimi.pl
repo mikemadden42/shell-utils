@@ -4,7 +4,10 @@ use warnings;
 
 use Digest::SHA;
 use File::Path qw(make_path);
-use File::Temp qw(tempdir);
+use File::Temp ();
+use FindBin qw($RealBin);
+use lib $RealBin;
+use MirrorPublish qw(check_mirror_names lock_mirror publish_mirror);
 use HTTP::Tiny;
 use JSON::PP;
 use Time::Local qw(timegm);
@@ -247,7 +250,8 @@ fail('manifest lists no platforms.')
 my $outdir = "kimi-code-$VERSION";
 make_path($outdir);
 chdir $outdir or fail("cannot cd to $outdir: $!");
-my $stage_dir = tempdir( ".download.XXXXXXXX", DIR => ".", CLEANUP => 1 );
+my $stage_dir = File::Temp->newdir( ".download.XXXXXXXX", DIR => ".", CLEANUP => 1 );
+lock_mirror($stage_dir);
 
 my $sums_file = "kimi-code-$VERSION-sha256sums.txt";
 my $sums_path = "$stage_dir/.sums";
@@ -259,6 +263,7 @@ my $exec_bits = 0111 & ~umask;
 
 # Mirror whatever platforms the manifest publishes (keys are sorted: darwin,
 # linux, then win32), so newly added targets are picked up automatically.
+my @artifacts;
 for my $platform ( sort keys %$entries ) {
     fail('empty platform in manifest.') if $platform eq '';
     my $entry =
@@ -271,6 +276,12 @@ for my $platform ( sort keys %$entries ) {
         || $filename eq $sums_file;
     fail("bad checksum for $platform.") if $checksum !~ /^[0-9a-f]{64}\z/;
 
+    push @artifacts, [ $platform, $filename, $checksum ];
+}
+
+check_mirror_names( $sums_file, map { $_->[1] } @artifacts );
+for my $artifact (@artifacts) {
+    my ( $platform, $filename, $checksum ) = @$artifact;
     say "[$platform] $filename";
 
     # Skip only when the existing file already matches the advertised digest.
@@ -292,19 +303,18 @@ for my $platform ( sort keys %$entries ) {
         exit 1;
     }
     say "  verified $checksum";
-    rename $part, $filename or fail("cannot publish $filename: $!");
     print {$sums} "$checksum  $filename\n";
 
     if ( $filename !~ /\.exe\z/ ) {
-        my $mode = ( stat $filename )[2] & 07777;
-        chmod $mode | $exec_bits, $filename
+        my $mode = ( stat $part )[2] & 07777;
+        chmod $mode | $exec_bits, $part
             or fail("cannot chmod $filename: $!");
     }
 }
 
 close $sums or fail("cannot write $sums_file: $!");
 
-rename $sums_path, $sums_file or fail("cannot publish $sums_file: $!");
+publish_mirror( $stage_dir, $sums_path, $sums_file );
 
 say '';
 say "SHA256 sums written to $outdir/$sums_file";

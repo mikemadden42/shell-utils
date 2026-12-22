@@ -1,6 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+script_path="${BASH_SOURCE[0]}"
+while [[ -L $script_path ]]; do
+	link="$(readlink "$script_path")"
+	if [[ $link == /* ]]; then
+		script_path="$link"
+	else
+		script_path="$(dirname "$script_path")/$link"
+	fi
+done
+# shellcheck source=mirror-common.bash
+source "$(dirname "$script_path")/mirror-common.bash"
+
 # Mirrors the Kimi Code CLI ("kimi") native binaries. The official install.sh
 # resolves a version, reads a per-version manifest.json, downloads the single
 # binary for the current platform, and installs it as kimi. This walks the
@@ -70,7 +82,8 @@ outdir="kimi-code-${VERSION}"
 mkdir -p "$outdir"
 cd "$outdir"
 stage_dir="$(mktemp -d .download.XXXXXXXX)"
-trap 'rm -rf "$stage_dir"' EXIT
+trap 'cleanup_mirror_stage "$stage_dir"' EXIT
+lock_mirror "$stage_dir"
 
 sums_file="kimi-code-${VERSION}-sha256sums.txt"
 sums_path="$stage_dir/.sums"
@@ -78,6 +91,7 @@ sums_path="$stage_dir/.sums"
 
 # Mirror whatever platforms the manifest publishes (keys are sorted: darwin,
 # linux, then win32), so newly added targets are picked up automatically.
+files=() digests=() plats=()
 while IFS= read -r platform; do
 	[[ -n $platform ]] || {
 		echo "Error: empty platform in manifest." >&2
@@ -99,6 +113,16 @@ while IFS= read -r platform; do
 		exit 1
 	fi
 
+	plats+=("$platform")
+	files+=("$filename")
+	digests+=("$checksum")
+done <<<"$platforms"
+
+check_mirror_names "$sums_file" "${files[@]}"
+for i in "${!files[@]}"; do
+	platform="${plats[i]}"
+	filename="${files[i]}"
+	checksum="${digests[i]}"
 	echo "[${platform}] ${filename}"
 
 	# Skip only when the existing file already matches the advertised digest.
@@ -123,17 +147,12 @@ while IFS= read -r platform; do
 		exit 1
 	fi
 	echo "  verified ${checksum}"
-	mv -f "$part" .
 	printf '%s  %s\n' "$checksum" "$filename" >>"$sums_path"
 
-	[[ $filename == *.exe ]] || chmod +x "$filename"
-done <<<"$platforms"
+	[[ $filename == *.exe ]] || chmod +x "$part"
+done
 
-if [[ -d "$sums_file" ]]; then
-	echo "Error: destination is a directory: $sums_file." >&2
-	exit 1
-fi
-mv -f "$sums_path" "$sums_file"
+publish_mirror "$stage_dir" "$sums_path" "$sums_file"
 
 echo
 echo "SHA256 sums written to ${outdir}/${sums_file}"

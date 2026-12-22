@@ -5,7 +5,10 @@ use warnings;
 use Digest::MD5;
 use Digest::SHA;
 use File::Path qw(make_path);
-use File::Temp qw(tempdir);
+use File::Temp ();
+use FindBin qw($RealBin);
+use lib $RealBin;
+use MirrorPublish qw(check_mirror_names lock_mirror publish_mirror);
 use HTTP::Tiny;
 use Time::Local qw(timegm);
 
@@ -320,12 +323,18 @@ say "Mirroring Claude desktop $version (build $build)...";
 
 my $outdir    = "claude-desktop-$version";
 my $sums_file = "claude-desktop-$version-sha256sums.txt";
+my @files = map {
+    my ( $platform, $arch, $kind ) = split m{/}, $_;
+    "claude-desktop-$version-$platform-$arch.$kind";
+} @targets;
+check_mirror_names( $sums_file, @files );
 my ( $sums, $stage_dir, $sums_path );
 
 if ( !$dry_run ) {
     make_path($outdir);
     chdir $outdir or fail("cannot cd to $outdir: $!");
-    $stage_dir = tempdir( ".download.XXXXXXXX", DIR => ".", CLEANUP => 1 );
+    $stage_dir = File::Temp->newdir( ".download.XXXXXXXX", DIR => ".", CLEANUP => 1 );
+    lock_mirror($stage_dir);
     $sums_path = "$stage_dir/.sums";
     open $sums, '>', $sums_path or fail("cannot write $sums_file: $!");
     $sums->autoflush(1);
@@ -389,7 +398,6 @@ for my $target (@targets) {
     }
 
     my $actual = sha256_of($part);
-    rename $part, $file or fail("cannot publish $file: $!");
     print {$sums} $actual . "  $file\n";
 }
 
@@ -401,7 +409,7 @@ if ($dry_run) {
 
 close $sums or fail("cannot write $sums_file: $!");
 
-rename $sums_path, $sums_file or fail("cannot publish $sums_file: $!");
+publish_mirror( $stage_dir, $sums_path, $sums_file );
 
 say '';
 say "Locally computed SHA256 sums written to $outdir/$sums_file";

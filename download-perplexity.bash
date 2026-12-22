@@ -1,6 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+script_path="${BASH_SOURCE[0]}"
+while [[ -L $script_path ]]; do
+	link="$(readlink "$script_path")"
+	if [[ $link == /* ]]; then
+		script_path="$link"
+	else
+		script_path="$(dirname "$script_path")/$link"
+	fi
+done
+# shellcheck source=mirror-common.bash
+source "$(dirname "$script_path")/mirror-common.bash"
+
 # Mirrors the Perplexity CLI ("perplexity") release bundles. The official
 # install.sh is a small bootstrap: it downloads a versioned installer, checks
 # it against an ECDSA P-256 signature from a pinned release key, and runs it.
@@ -186,9 +198,15 @@ outdir="perplexity-${version}"
 mkdir -p "$outdir"
 cd "$outdir"
 stage_dir="$(mktemp -d .download.XXXXXXXX)"
-trap 'rm -rf "$workspace" "$stage_dir"' EXIT
+trap 'cleanup_mirror_stage "$stage_dir" "$workspace"' EXIT
+lock_mirror "$stage_dir"
 
 sums_file="perplexity-${version}-SHA256SUMS.txt"
+files=()
+for i in "${served[@]}"; do
+	files+=("perplexity-${version}-${platforms[i]}.tar")
+done
+check_mirror_names "$sums_file" "${files[@]}"
 sums_path="$stage_dir/.sums"
 : >"$sums_path"
 
@@ -230,15 +248,10 @@ for i in "${served[@]}"; do
 		exit 1
 	fi
 	echo "  verified sha256"
-	mv -f "$part" .
 	printf '%s  %s\n' "$digest" "$file" >>"$sums_path"
 done
 
-if [[ -d "$sums_file" ]]; then
-	echo "Error: destination is a directory: $sums_file." >&2
-	exit 1
-fi
-mv -f "$sums_path" "$sums_file"
+publish_mirror "$stage_dir" "$sums_path" "$sums_file"
 
 echo
 echo "SHA256 sums written to ${outdir}/${sums_file}"

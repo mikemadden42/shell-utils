@@ -4,7 +4,10 @@ use warnings;
 
 use Digest::SHA;
 use File::Path qw(make_path);
-use File::Temp qw(tempdir);
+use File::Temp ();
+use FindBin qw($RealBin);
+use lib $RealBin;
+use MirrorPublish qw(check_mirror_names lock_mirror publish_mirror);
 use HTTP::Tiny;
 use JSON::PP;
 use Time::Local qw(timegm);
@@ -240,7 +243,8 @@ printf "Mirroring %d artifacts...\n", scalar @platforms;
 my $outdir = "muse-$VERSION";
 make_path($outdir);
 chdir $outdir or fail("cannot cd to $outdir: $!");
-my $stage_dir = tempdir( ".download.XXXXXXXX", DIR => ".", CLEANUP => 1 );
+my $stage_dir = File::Temp->newdir( ".download.XXXXXXXX", DIR => ".", CLEANUP => 1 );
+lock_mirror($stage_dir);
 
 my $sums_file = "muse-$VERSION-sha256sums.txt";
 my $sums_path = "$stage_dir/.sums";
@@ -250,6 +254,7 @@ $sums->autoflush(1);
 # chmod +x: add execute wherever the umask allows it.
 my $exec_bits = 0111 & ~umask;
 
+my @artifacts;
 for my $platform (@platforms) {
     my $artifact =
         ref $artifacts->{$platform} eq 'HASH' ? $artifacts->{$platform} : {};
@@ -271,6 +276,12 @@ for my $platform (@platforms) {
         || ( $ext ne '' && $ext !~ /^\.[A-Za-z0-9]+\z/ );
     my $file = "muse-$VERSION-$platform$ext";
 
+    push @artifacts, [ $platform, $file, $url, $checksum, $size, $ext ];
+}
+
+check_mirror_names( $sums_file, map { $_->[1] } @artifacts );
+for my $artifact (@artifacts) {
+    my ( $platform, $file, $url, $checksum, $size, $ext ) = @$artifact;
     say "[$platform] $file ($size bytes)";
 
     # Skip only when the existing file already matches the advertised digest.
@@ -298,18 +309,17 @@ for my $platform (@platforms) {
         exit 1;
     }
     say "  verified $checksum";
-    rename $part, $file or fail("cannot publish $file: $!");
     print {$sums} "$checksum  $file\n";
 
     if ( $ext ne '.pkg' ) {
-        my $mode = ( stat $file )[2] & 07777;
-        chmod $mode | $exec_bits, $file or fail("cannot chmod $file: $!");
+        my $mode = ( stat $part )[2] & 07777;
+        chmod $mode | $exec_bits, $part or fail("cannot chmod $file: $!");
     }
 }
 
 close $sums or fail("cannot write $sums_file: $!");
 
-rename $sums_path, $sums_file or fail("cannot publish $sums_file: $!");
+publish_mirror( $stage_dir, $sums_path, $sums_file );
 
 say '';
 say "SHA256 sums written to $outdir/$sums_file";

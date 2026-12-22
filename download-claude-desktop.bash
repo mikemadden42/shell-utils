@@ -1,6 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+script_path="${BASH_SOURCE[0]}"
+while [[ -L $script_path ]]; do
+	link="$(readlink "$script_path")"
+	if [[ $link == /* ]]; then
+		script_path="$link"
+	else
+		script_path="$(dirname "$script_path")/$link"
+	fi
+done
+# shellcheck source=mirror-common.bash
+source "$(dirname "$script_path")/mirror-common.bash"
+
 # Mirrors the Anthropic Claude desktop app installers. The download page hands
 # each platform a /api/desktop/<platform>/<arch>/<kind>/latest/redirect URL that
 # 307s to the real artifact on downloads.claude.ai; this resolves every target
@@ -154,12 +166,19 @@ echo "Mirroring Claude desktop ${version} (build ${build})..."
 
 outdir="claude-desktop-${version}"
 sums_file="claude-desktop-${version}-sha256sums.txt"
+files=()
+for target in "${targets[@]}"; do
+	IFS=/ read -r platform arch kind <<<"$target"
+	files+=("claude-desktop-${version}-${platform}-${arch}.${kind}")
+done
+check_mirror_names "$sums_file" "${files[@]}"
 
 if ! $dry_run; then
 	mkdir -p "$outdir"
 	cd "$outdir"
 	stage_dir="$(mktemp -d .download.XXXXXXXX)"
-	trap 'rm -rf "$stage_dir"' EXIT
+	trap 'cleanup_mirror_stage "$stage_dir"' EXIT
+	lock_mirror "$stage_dir"
 	sums_path="$stage_dir/.sums"
 	: >"$sums_path"
 fi
@@ -228,7 +247,6 @@ for target in "${targets[@]}"; do
 	fi
 
 	actual="$(sha256_of "$part")"
-	mv -f "$part" .
 	printf '%s  %s\n' "$actual" "$file" >>"$sums_path"
 done
 
@@ -238,11 +256,7 @@ if $dry_run; then
 	exit 0
 fi
 
-if [[ -d "$sums_file" ]]; then
-	echo "Error: destination is a directory: $sums_file." >&2
-	exit 1
-fi
-mv -f "$sums_path" "$sums_file"
+publish_mirror "$stage_dir" "$sums_path" "$sums_file"
 
 echo
 echo "Locally computed SHA256 sums written to ${outdir}/${sums_file}"

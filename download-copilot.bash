@@ -1,6 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+script_path="${BASH_SOURCE[0]}"
+while [[ -L $script_path ]]; do
+	link="$(readlink "$script_path")"
+	if [[ $link == /* ]]; then
+		script_path="$link"
+	else
+		script_path="$(dirname "$script_path")/$link"
+	fi
+done
+# shellcheck source=mirror-common.bash
+source "$(dirname "$script_path")/mirror-common.bash"
+
 # Mirrors the GitHub Copilot CLI standalone builds. The release publishes each
 # platform as a copilot-<platform>.<ext> archive plus a Windows .msi, and a
 # SHA256SUMS.txt covering them. This downloads every copilot-* asset into
@@ -64,7 +76,8 @@ outdir="copilot-cli-${VERSION}"
 mkdir -p "$outdir"
 cd "$outdir"
 stage_dir="$(mktemp -d .download.XXXXXXXX)"
-trap 'rm -rf "$stage_dir"' EXIT
+trap 'cleanup_mirror_stage "$stage_dir"' EXIT
+lock_mirror "$stage_dir"
 
 echo "Fetching SHA256SUMS.txt for ${tag}..."
 curl -fsSL --connect-timeout 10 --max-time 30 "${base}/SHA256SUMS.txt" -o "$stage_dir/.upstream-sums"
@@ -78,7 +91,7 @@ sums_path="$stage_dir/.sums"
 : >"$sums_path"
 
 # SHA256SUMS.txt drives the mirror: one "<sha256>  [*]<name>" line per asset.
-mirrored=0
+names=() digests=()
 while read -r hash name <&3 || [[ -n $hash || -n $name ]]; do
 	[[ -n $hash ]] || continue
 	name="${name#\*}"    # binary-mode marker
@@ -95,6 +108,19 @@ while read -r hash name <&3 || [[ -n $hash || -n $name ]]; do
 		exit 1
 	fi
 
+	names+=("$name")
+	digests+=("$hash")
+done 3<"$stage_dir/.upstream-sums"
+
+if ((${#names[@]} == 0)); then
+	echo "Error: checksum listing contains no matching assets." >&2
+	exit 1
+fi
+check_mirror_names SHA256SUMS.txt "$sums_file" "${names[@]}"
+mirrored=0
+for i in "${!names[@]}"; do
+	name="${names[i]}"
+	hash="${digests[i]}"
 	echo "[${name}]"
 
 	# Skip only when the existing file already matches the advertised digest.
@@ -120,26 +146,16 @@ while read -r hash name <&3 || [[ -n $hash || -n $name ]]; do
 		exit 1
 	fi
 	echo "  verified ${hash}"
-	mv -f "$part" .
 	printf '%s  %s\n' "$hash" "$name" >>"$sums_path"
 	mirrored=$((mirrored + 1))
-done 3<"$stage_dir/.upstream-sums"
+done
 
 if ((mirrored == 0)); then
 	echo "Error: SHA256SUMS.txt listed no copilot-* assets." >&2
 	exit 1
 fi
 
-if [[ -d "$sums_file" ]]; then
-	echo "Error: destination is a directory: $sums_file." >&2
-	exit 1
-fi
-mv -f "$sums_path" "$sums_file"
-if [[ -d SHA256SUMS.txt ]]; then
-	echo "Error: destination is a directory: SHA256SUMS.txt." >&2
-	exit 1
-fi
-mv -f "$stage_dir/.upstream-sums" SHA256SUMS.txt
+publish_mirror "$stage_dir" "$sums_path" "$sums_file" "$stage_dir/.upstream-sums" SHA256SUMS.txt
 
 echo
 echo "Mirrored ${mirrored} assets; SHA256 sums written to ${outdir}/${sums_file}"

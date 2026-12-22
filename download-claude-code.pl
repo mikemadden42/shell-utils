@@ -4,7 +4,10 @@ use warnings;
 
 use Digest::SHA;
 use File::Path qw(make_path);
-use File::Temp qw(tempdir);
+use File::Temp ();
+use FindBin qw($RealBin);
+use lib $RealBin;
+use MirrorPublish qw(check_mirror_names lock_mirror publish_mirror);
 use HTTP::Tiny;
 use JSON::PP;
 use Time::Local qw(timegm);
@@ -251,7 +254,8 @@ printf "Downloading version %s (%d platforms)...\n", $VERSION,
 my $outdir = "claude-$VERSION";
 make_path($outdir);
 chdir $outdir or fail("cannot cd to $outdir: $!");
-my $stage_dir = tempdir( ".download.XXXXXXXX", DIR => ".", CLEANUP => 1 );
+my $stage_dir = File::Temp->newdir( ".download.XXXXXXXX", DIR => ".", CLEANUP => 1 );
+lock_mirror($stage_dir);
 
 my $sums_file = "claude-$VERSION-sha256sums.txt";
 my $sums_path = "$stage_dir/.sums";
@@ -259,6 +263,7 @@ open my $sums, '>', $sums_path or fail("cannot write $sums_file: $!");
 $sums->autoflush(1);
 
 my @files;
+my @artifacts;
 
 for my $platform (@platforms) {
     my $entry =
@@ -280,13 +285,19 @@ for my $platform (@platforms) {
     my $file = "claude-$VERSION-$platform$ext";
     my $url  = "$base_url/$VERSION/$platform/$binary";
 
+    push @files, $file;
+    push @artifacts, [ $platform, $file, $url, $digest, $size ];
+}
+
+check_mirror_names( $sums_file, @files );
+for my $artifact (@artifacts) {
+    my ( $platform, $file, $url, $digest, $size ) = @$artifact;
     printf "[%s] %s (%d MiB)\n", $platform, $file, int( $size / $mib );
 
     # Skip only when the existing file already matches the advertised checksum.
     if ( -f $file && ( -s _ // 0 ) == $size && sha256_of($file) eq $digest ) {
         say '  already complete, skipping';
         print {$sums} "$digest  $file\n";
-        push @files, $file;
         next;
     }
 
@@ -305,9 +316,7 @@ for my $platform (@platforms) {
         exit 1;
     }
     say "  verified $digest";
-    rename $part, $file or fail("cannot publish $file: $!");
     print {$sums} "$digest  $file\n";
-    push @files, $file;
 }
 
 close $sums or fail("cannot write $sums_file: $!");
@@ -315,11 +324,12 @@ close $sums or fail("cannot write $sums_file: $!");
 # chmod +x: add execute wherever the umask allows it.
 my $exec_bits = 0111 & ~umask;
 for my $file (@files) {
-    my $mode = ( stat $file )[2] & 07777;
-    chmod $mode | $exec_bits, $file or fail("cannot chmod $file: $!");
+    my $path = -f "$stage_dir/$file" ? "$stage_dir/$file" : $file;
+    my $mode = ( stat $path )[2] & 07777;
+    chmod $mode | $exec_bits, $path or fail("cannot chmod $file: $!");
 }
 
-rename $sums_path, $sums_file or fail("cannot publish $sums_file: $!");
+publish_mirror( $stage_dir, $sums_path, $sums_file );
 
 say '';
 say "SHA256 sums written to $outdir/$sums_file";

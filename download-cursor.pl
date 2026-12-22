@@ -4,7 +4,10 @@ use warnings;
 
 use Digest::SHA;
 use File::Path qw(make_path);
-use File::Temp qw(tempdir);
+use File::Temp ();
+use FindBin qw($RealBin);
+use lib $RealBin;
+use MirrorPublish qw(check_mirror_names lock_mirror publish_mirror);
 use HTTP::Tiny;
 use IO::Uncompress::Gunzip qw($GunzipError);
 use IO::Uncompress::Unzip  qw($UnzipError);
@@ -435,7 +438,8 @@ printf "Downloading version %s (%d platforms)...\n", $VERSION,
 my $outdir = "cursor-agent-$VERSION";
 make_path($outdir);
 chdir $outdir or fail("cannot cd to $outdir: $!");
-my $stage_dir = tempdir( ".download.XXXXXXXX", DIR => ".", CLEANUP => 1 );
+my $stage_dir = File::Temp->newdir( ".download.XXXXXXXX", DIR => ".", CLEANUP => 1 );
+lock_mirror($stage_dir);
 
 my $sums_file = "cursor-agent-$VERSION-sha256sums.txt";
 my $sums_path = "$stage_dir/.sums";
@@ -484,13 +488,12 @@ for my $platform (@PLATFORMS) {
 
     my $digest = sha256_of($part);
     say "  ok $digest";
-    rename $part, $file or fail("cannot publish $file: $!");
     print {$sums} "$digest  $file\n";
 }
 
 close $sums or fail("cannot write $sums_file: $!");
 
-rename $sums_path, $sums_file or fail("cannot publish $sums_file: $!");
+publish_mirror( $stage_dir, $sums_path, $sums_file );
 
 say '';
 say "SHA256 sums written to $outdir/$sums_file";

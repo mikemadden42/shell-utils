@@ -1,6 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+script_path="${BASH_SOURCE[0]}"
+while [[ -L $script_path ]]; do
+	link="$(readlink "$script_path")"
+	if [[ $link == /* ]]; then
+		script_path="$link"
+	else
+		script_path="$(dirname "$script_path")/$link"
+	fi
+done
+# shellcheck source=mirror-common.bash
+source "$(dirname "$script_path")/mirror-common.bash"
+
 # Mirrors the ChatGPT desktop app (the Codex-based app, bundle com.openai.codex)
 # for macOS and Linux into chatgpt-desktop-<version>/, from the same feeds the
 # app and the package managers read, so every artifact is checked against
@@ -212,7 +224,8 @@ outdir="chatgpt-desktop-${VERSION}"
 mkdir -p "$outdir"
 cd "$outdir"
 stage_dir="$(mktemp -d .download.XXXXXXXX)"
-trap 'rm -rf "$workspace" "$stage_dir"' EXIT
+trap 'cleanup_mirror_stage "$stage_dir" "$workspace"' EXIT
+lock_mirror "$stage_dir"
 
 sums_file="chatgpt-desktop-${VERSION}-SHA256SUMS.txt"
 sums_path="$stage_dir/.sums"
@@ -229,6 +242,7 @@ complete() {
 	fi
 }
 
+check_mirror_names "$sums_file" "${files[@]}"
 for i in "${!files[@]}"; do
 	file="${files[i]}"
 	size="${sizes[i]}"
@@ -276,15 +290,10 @@ for i in "${!files[@]}"; do
 		fi
 		echo "  verified sha256"
 	fi
-	mv -f "$part" .
 	printf '%s  %s\n' "$actual" "$file" >>"$sums_path"
 done
 
-if [[ -d "$sums_file" ]]; then
-	echo "Error: destination is a directory: $sums_file." >&2
-	exit 1
-fi
-mv -f "$sums_path" "$sums_file"
+publish_mirror "$stage_dir" "$sums_path" "$sums_file"
 
 echo
 echo "SHA256 sums written to ${outdir}/${sums_file}"

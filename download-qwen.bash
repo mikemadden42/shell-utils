@@ -1,6 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+script_path="${BASH_SOURCE[0]}"
+while [[ -L $script_path ]]; do
+	link="$(readlink "$script_path")"
+	if [[ $link == /* ]]; then
+		script_path="$link"
+	else
+		script_path="$(dirname "$script_path")/$link"
+	fi
+done
+# shellcheck source=mirror-common.bash
+source "$(dirname "$script_path")/mirror-common.bash"
+
 # Mirrors the Qwen Code CLI standalone archives. The official
 # install-qwen-standalone.sh resolves a version, downloads one
 # qwen-code-<target>.<ext> archive for the current platform, verifies it
@@ -65,7 +77,8 @@ outdir="qwen-code-${VERSION}"
 mkdir -p "$outdir"
 cd "$outdir"
 stage_dir="$(mktemp -d .download.XXXXXXXX)"
-trap 'rm -rf "$stage_dir"' EXIT
+trap 'cleanup_mirror_stage "$stage_dir"' EXIT
+lock_mirror "$stage_dir"
 
 echo "Fetching SHA256SUMS for ${version_path}..."
 curl -fsSL --connect-timeout 10 --max-time 30 "${base}/SHA256SUMS" -o "$stage_dir/.upstream-sums"
@@ -75,7 +88,7 @@ curl -fsSL --connect-timeout 10 --max-time 30 "${base}/SHA256SUMS" -o "$stage_di
 }
 
 # SHA256SUMS drives the mirror: one "<sha256>  [*]<name>" line per archive.
-mirrored=0
+names=() digests=()
 while read -r hash name <&3 || [[ -n $hash || -n $name ]]; do
 	[[ -n $hash ]] || continue
 	name="${name#\*}"    # binary-mode marker
@@ -90,6 +103,19 @@ while read -r hash name <&3 || [[ -n $hash || -n $name ]]; do
 		exit 1
 	fi
 
+	names+=("$name")
+	digests+=("$hash")
+done 3<"$stage_dir/.upstream-sums"
+
+if ((${#names[@]} == 0)); then
+	echo "Error: checksum listing contains no matching assets." >&2
+	exit 1
+fi
+check_mirror_names SHA256SUMS "${names[@]}"
+mirrored=0
+for i in "${!names[@]}"; do
+	name="${names[i]}"
+	hash="${digests[i]}"
 	echo "[${name}]"
 
 	# Skip only when the existing file already matches the advertised digest.
@@ -113,20 +139,15 @@ while read -r hash name <&3 || [[ -n $hash || -n $name ]]; do
 		echo "  re-run to download it fresh." >&2
 		exit 1
 	fi
-	mv -f "$part" .
 	echo "  verified ${hash}"
 	mirrored=$((mirrored + 1))
-done 3<"$stage_dir/.upstream-sums"
+done
 
 if ((mirrored == 0)); then
 	echo "Error: SHA256SUMS listed no archives." >&2
 	exit 1
 fi
-if [[ -d SHA256SUMS ]]; then
-	echo "Error: destination is a directory: SHA256SUMS." >&2
-	exit 1
-fi
-mv -f "$stage_dir/.upstream-sums" SHA256SUMS
+publish_mirror "$stage_dir" "$stage_dir/.upstream-sums" SHA256SUMS
 
 echo
 echo "SHA256SUMS written to ${outdir}/SHA256SUMS"

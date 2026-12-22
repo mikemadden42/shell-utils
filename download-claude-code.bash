@@ -1,6 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+script_path="${BASH_SOURCE[0]}"
+while [[ -L $script_path ]]; do
+	link="$(readlink "$script_path")"
+	if [[ $link == /* ]]; then
+		script_path="$link"
+	else
+		script_path="$(dirname "$script_path")/$link"
+	fi
+done
+# shellcheck source=mirror-common.bash
+source "$(dirname "$script_path")/mirror-common.bash"
+
 # Mirrors the Anthropic Claude Code native binaries. The official installer
 # resolves a version, reads manifest.json, and downloads the single binary for
 # the current platform. This downloads the binary for every platform the
@@ -76,13 +88,14 @@ outdir="claude-${VERSION}"
 mkdir -p "$outdir"
 cd "$outdir"
 stage_dir="$(mktemp -d .download.XXXXXXXX)"
-trap 'rm -rf "$stage_dir"' EXIT
+trap 'cleanup_mirror_stage "$stage_dir"' EXIT
+lock_mirror "$stage_dir"
 
 sums_file="claude-${VERSION}-sha256sums.txt"
 sums_path="$stage_dir/.sums"
 : >"$sums_path"
 
-files=()
+files=() plats=() urls=() digests=() sizes=()
 
 for platform in "${platforms[@]}"; do
 	binary="$(jq -r --arg p "$platform" '.platforms[$p].binary // empty' <<<"$manifest")"
@@ -104,13 +117,26 @@ for platform in "${platforms[@]}"; do
 	file="claude-${VERSION}-${platform}${ext}"
 	url="${BASE_URL}/${VERSION}/${platform}/${binary}"
 
+	files+=("$file")
+	plats+=("$platform")
+	urls+=("$url")
+	digests+=("$digest")
+	sizes+=("$size")
+done
+
+check_mirror_names "$sums_file" "${files[@]}"
+for i in "${!files[@]}"; do
+	file="${files[i]}"
+	platform="${plats[i]}"
+	url="${urls[i]}"
+	digest="${digests[i]}"
+	size="${sizes[i]}"
 	printf '[%s] %s (%s MiB)\n' "$platform" "$file" "$((size / 1048576))"
 
 	# Skip only when the existing file already matches the advertised checksum.
 	if [[ -f $file && "$(wc -c <"$file" | tr -dc '0-9')" == "$size" && "$(sha256_of "$file")" == "$digest" ]]; then
 		echo "  already complete, skipping"
 		printf '%s  %s\n' "$digest" "$file" >>"$sums_path"
-		files+=("$file")
 		continue
 	fi
 
@@ -134,18 +160,18 @@ for platform in "${platforms[@]}"; do
 		exit 1
 	fi
 	echo "  verified ${digest}"
-	mv -f "$part" .
 	printf '%s  %s\n' "$digest" "$file" >>"$sums_path"
-	files+=("$file")
 done
 
-chmod +x "${files[@]}"
+for file in "${files[@]}"; do
+	if [[ -f "$stage_dir/$file" ]]; then
+		chmod +x "$stage_dir/$file"
+	else
+		chmod +x "$file"
+	fi
+done
 
-if [[ -d "$sums_file" ]]; then
-	echo "Error: destination is a directory: $sums_file." >&2
-	exit 1
-fi
-mv -f "$sums_path" "$sums_file"
+publish_mirror "$stage_dir" "$sums_path" "$sums_file"
 
 echo
 echo "SHA256 sums written to ${outdir}/${sums_file}"
