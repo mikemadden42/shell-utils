@@ -41,6 +41,15 @@ sha256_of() {
 	printf '%s' "${out%% *}"
 }
 
+# The release metadata is the root of trust (it carries the checksum list's
+# digest), so it and everything after it must come over HTTPS, redirects
+# included.
+if [[ $BASE_URL != https://* ]]; then
+	echo "Error: CODEX_RELEASES_BASE_URL must be an https:// URL (got '${BASE_URL}')." >&2
+	exit 1
+fi
+curl_https=(--proto '=https' --proto-redir '=https' --tlsv1.2)
+
 # Verify $1 against digest $2, reporting both sides on a mismatch.
 verify() {
 	local file="$1" expected="$2" actual
@@ -100,7 +109,7 @@ else
 fi
 
 echo "==> Fetching release metadata (${version})..."
-metadata="$(curl -fsSL --connect-timeout 10 --max-time 30 "$metadata_url")"
+metadata="$(curl -fsSL "${curl_https[@]}" --connect-timeout 10 --max-time 30 "$metadata_url")"
 
 # tag_name looks like rust-v0.154.0; the release version is the part after it.
 tag="$(jq -r '.tag_name // empty' <<<"$metadata")"
@@ -149,7 +158,7 @@ mkdir -p "$RELEASES_DIR"
 # The release metadata signs the checksum manifest, and the manifest carries the
 # archive's digest, so both hops are verified before anything is unpacked.
 sums_path="$tmp_dir/$sums_asset"
-curl -fsSL --connect-timeout 15 --max-time 60 "$(asset_url "$sums_asset")" -o "$sums_path"
+curl -fsSL "${curl_https[@]}" --connect-timeout 15 --max-time 60 "$(asset_url "$sums_asset")" -o "$sums_path"
 verify "$sums_path" "$(asset_digest "$sums_asset")"
 
 digest="$(awk -v a="$asset" '$2 == a && length($1) == 64 { print tolower($1); found = 1; exit }
@@ -168,8 +177,7 @@ if [[ -f $mirrored && "$(sha256_of "$mirrored")" == "$digest" ]]; then
 	archive_path="$mirrored"
 else
 	echo "==> Downloading ${asset}"
-	curl -fL --progress-bar -R \
-		--proto '=https' --proto-redir '=https' --tlsv1.2 --max-redirs 3 \
+	curl -fL --progress-bar -R "${curl_https[@]}" --max-redirs 3 \
 		--retry 3 --retry-delay 2 --connect-timeout 15 \
 		"$(asset_url "$asset")" -o "$archive_path"
 	verify "$archive_path" "$digest"
