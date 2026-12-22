@@ -1,5 +1,10 @@
 #!/bin/sh
 
+command -v git >/dev/null || {
+	echo "Error: required command not found: git" >&2
+	exit 1
+}
+
 for i in *; do
 	[ -d "$i" ] || continue
 

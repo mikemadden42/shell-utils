@@ -11,6 +11,18 @@ set -euo pipefail
 #
 # Usage: best-block.bash [DIR]
 
+if [ "$(uname -s)" != Linux ]; then
+	echo "Error: this script only runs on Linux." >&2
+	exit 1
+fi
+
+for cmd in dd df stat; do
+	command -v "$cmd" >/dev/null || {
+		echo "Error: required command not found: $cmd" >&2
+		exit 1
+	}
+done
+
 DIR="${1:-.}"
 TOTAL_MIB="${BEST_BLOCK_MIB:-512}"
 TEST_BLOCK_SIZES=(256 512 1024 2048 4096 8192 16384 32768 65536 131072 262144)

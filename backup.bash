@@ -8,6 +8,18 @@ set -uo pipefail
 # a real disk, and it must not be inside the directory being archived, or the
 # archive feeds itself.
 
+if [ "$(uname -s)" != Linux ]; then
+	echo "Error: this script only runs on Linux." >&2
+	exit 1
+fi
+
+for cmd in tar du df sha256sum; do
+	command -v "$cmd" >/dev/null || {
+		echo "Error: required command not found: $cmd" >&2
+		exit 1
+	}
+done
+
 BACKUP_USER=$(id -un)
 HOSTNAME_SHORT=$(hostname -s)
 NOW=$(date +%Y-%m-%d-%H-%M)

@@ -12,10 +12,10 @@ List of identified issues and improvements for the `shell-utils` project.
     - [x] `make-tarballs.bash:3` — ~~`for dir in */; do` on an empty cwd produces a literal `*.tar.gz` file in `$HOME`.~~ Now skips the unmatched pattern, never overwrites an existing tarball (so `a b/` and `a-b/` no longer clobber each other), and removes a partial tarball when `tar` fails.
 
 ## Logic & Portability
-- [ ] **Dependency Verification**: Add checks to verify that external tools (e.g., `inxi`, `dmidecode`, `docker`, `pmset`) are installed before execution.
-- [ ] **OS-Specific Labeling**: 
+- [x] **Dependency Verification**: Add checks to verify that external tools (e.g., `inxi`, `dmidecode`, `docker`, `pmset`) are installed before execution.
+- [x] **OS-Specific Labeling**: 
     - [x] Update README to clearly categorize Linux-only vs. macOS-only scripts.
-    - [ ] Add guard clauses in scripts to exit gracefully if run on the wrong OS (e.g., `[[ "$OSTYPE" == "linux-gnu"* ]]`).
+    - [x] Add guard clauses in scripts to exit gracefully if run on the wrong OS (e.g., `[[ "$OSTYPE" == "linux-gnu"* ]]`).
 - [ ] **Hardcoded Paths**: Review scripts that write to `$HOME` (e.g., `ls-docker.sh`, `ls-devtools.bash`) and consider making output paths configurable via arguments or environment variables.
 
 ## Maintenance & Style

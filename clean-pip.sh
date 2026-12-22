@@ -1,5 +1,10 @@
 #!/bin/sh
 
+command -v pip >/dev/null || {
+	echo "Error: required command not found: pip" >&2
+	exit 1
+}
+
 echo "pip cache info..."
 pip cache info
 echo "pip cache list..."

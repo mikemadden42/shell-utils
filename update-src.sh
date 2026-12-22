@@ -4,6 +4,11 @@
 # directory, skipping anything that is not one, and reports the repositories
 # whose pull failed.
 
+command -v git >/dev/null || {
+	echo "Error: required command not found: git" >&2
+	exit 1
+}
+
 failed=""
 for i in *; do
 	# .git is a directory in a clone, and a file in a worktree or submodule.

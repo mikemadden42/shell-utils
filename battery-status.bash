@@ -1,5 +1,10 @@
 #!/bin/bash
 
+if [ "$(uname -s)" != Linux ]; then
+	echo "Error: this script only runs on Linux." >&2
+	exit 1
+fi
+
 POWER_SUPPLY_DIR="/sys/class/power_supply"
 
 if [ ! -d "$POWER_SUPPLY_DIR" ]; then

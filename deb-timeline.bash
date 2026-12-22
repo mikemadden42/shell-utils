@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [ "$(uname -s)" != Linux ]; then
+	echo "Error: this script only runs on Linux." >&2
+	exit 1
+fi
+
 out_dir="${1:-$HOME}"
 dpkg_out="$out_dir/dpkg_history.log"
 apt_out="$out_dir/apt_history.log"
