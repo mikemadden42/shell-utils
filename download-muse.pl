@@ -38,6 +38,28 @@ sub fail {
     exit 1;
 }
 
+sub usage {
+    return <<'USAGE';
+Usage: download-muse.pl
+
+Download every platform binary of the latest Muse Code release into
+muse-<version>/, each file checked against the SHA256 the release manifest
+publishes. It takes no arguments.
+
+Environment overrides: MUSE_CHANNEL (default muse-stable), MUSE_CHANNEL_URL
+USAGE
+}
+
+# Handled before the HTTPS check, so --help works without IO::Socket::SSL.
+if (@ARGV) {
+    if ( $ARGV[0] eq '-h' || $ARGV[0] eq '--help' ) {
+        print usage();
+        exit 0;
+    }
+    print STDERR "Error: unexpected argument '$ARGV[0]'.\n\n", usage();
+    exit 1;
+}
+
 my ( $can_ssl, $ssl_reason ) = HTTP::Tiny->can_ssl;
 fail("HTTPS support unavailable: $ssl_reason") if !$can_ssl;
 
@@ -291,6 +313,11 @@ for my $artifact (@artifacts) {
         && sha256_of($file) eq $checksum )
     {
         say '  already complete, skipping';
+        if ( $ext ne '.pkg' ) {
+            my $mode = ( stat $file )[2] & 07777;
+            chmod $mode | $exec_bits, $file
+                or fail("cannot chmod $file: $!");
+        }
         print {$sums} "$checksum  $file\n";
         next;
     }

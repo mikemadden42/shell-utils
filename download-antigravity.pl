@@ -59,6 +59,28 @@ sub fail {
     exit 1;
 }
 
+sub usage {
+    return <<'USAGE';
+Usage: download-antigravity.pl
+
+Download the latest release of the Antigravity CLI (agy) builds into
+antigravity-<version>/, each file checked against the SHA512 its platform
+manifest publishes. It takes no arguments.
+
+Environment overrides: ANTIGRAVITY_BASE_URL
+USAGE
+}
+
+# Handled before the HTTPS check, so --help works without IO::Socket::SSL.
+if (@ARGV) {
+    if ( $ARGV[0] eq '-h' || $ARGV[0] eq '--help' ) {
+        print usage();
+        exit 0;
+    }
+    print STDERR "Error: unexpected argument '$ARGV[0]'.\n\n", usage();
+    exit 1;
+}
+
 my ( $can_ssl, $ssl_reason ) = HTTP::Tiny->can_ssl;
 fail("HTTPS support unavailable: $ssl_reason") if !$can_ssl;
 

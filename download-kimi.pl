@@ -289,6 +289,11 @@ for my $artifact (@artifacts) {
     # Skip only when the existing file already matches the advertised digest.
     if ( -f $filename && sha256_of($filename) eq $checksum ) {
         say '  already complete, skipping';
+        if ( $filename !~ /\.exe\z/ ) {
+            my $mode = ( stat $filename )[2] & 07777;
+            chmod $mode | $exec_bits, $filename
+                or fail("cannot chmod $filename: $!");
+        }
         print {$sums} "$checksum  $filename\n";
         next;
     }

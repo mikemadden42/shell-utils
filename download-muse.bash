@@ -23,6 +23,32 @@ CHANNEL="${MUSE_CHANNEL:-muse-stable}"
 CHANNEL_URL="${MUSE_CHANNEL_URL:-https://api.meta.ai/muse-code/channels/${CHANNEL}}"
 USER_AGENT="muse-code/launcher-2"
 
+usage() {
+	cat <<'EOF'
+Usage: download-muse.bash
+
+Download every platform binary of the latest Muse Code release into
+muse-<version>/, each file checked against the SHA256 the release manifest
+publishes. It takes no arguments.
+
+Environment overrides: MUSE_CHANNEL (default muse-stable), MUSE_CHANNEL_URL
+EOF
+}
+
+if (($#)); then
+	case "$1" in
+	-h | --help)
+		usage
+		exit 0
+		;;
+	*)
+		printf 'Error: unexpected argument '\''%s'\''.\n\n' "$1" >&2
+		usage >&2
+		exit 1
+		;;
+	esac
+fi
+
 for required in curl jq; do
 	command -v "$required" >/dev/null ||
 		{
