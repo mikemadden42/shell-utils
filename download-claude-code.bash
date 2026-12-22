@@ -76,7 +76,10 @@ if [[ $VERSION != "$version" ]]; then
 	exit 1
 fi
 
-mapfile -t platforms < <(jq -r '.platforms | keys_unsorted[]' <<<"$manifest")
+platforms=()
+while IFS= read -r platform; do
+	platforms+=("$platform")
+done < <(jq -r '.platforms | keys_unsorted[]' <<<"$manifest")
 if ((${#platforms[@]} == 0)); then
 	echo "Error: manifest lists no platforms." >&2
 	exit 1

@@ -128,6 +128,7 @@ for i in "${!files[@]}"; do
 	# Skip only when the existing file already matches the advertised digest.
 	if [[ -f $filename && "$(sha256_of "$filename")" == "$checksum" ]]; then
 		echo "  already complete, skipping"
+		[[ $filename == *.exe ]] || chmod +x "$filename"
 		printf '%s  %s\n' "$checksum" "$filename" >>"$sums_path"
 		continue
 	fi

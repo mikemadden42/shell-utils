@@ -107,12 +107,14 @@ probe() {
 
 version=""
 build=""
-declare -A url_of=()
+# url_of[i] is the URL for targets[i]; unresolved holds indices into targets.
+url_of=()
 unresolved=()
 
 echo "Resolving ${#targets[@]} targets (${CHANNEL})..."
 
-for target in "${targets[@]}"; do
+for i in "${!targets[@]}"; do
+	target="${targets[i]}"
 	url="$(curl -sS -o /dev/null -w '%{redirect_url}' \
 		--proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 \
 		"${API_BASE}/${target}/${CHANNEL}/redirect" 2>/dev/null || true)"
@@ -130,10 +132,10 @@ for target in "${targets[@]}"; do
 			exit 1
 		fi
 		echo "  ${target} -> ${this_version}"
-		url_of["$target"]="$url"
+		url_of[i]="$url"
 	else
 		echo "  ${target} -> could not resolve"
-		unresolved+=("$target")
+		unresolved+=("$i")
 	fi
 done
 
@@ -144,12 +146,13 @@ done
 # so a wrong guess is reported rather than downloaded.
 if ((${#unresolved[@]})) && [[ -n $version ]]; then
 	echo "Deriving ${#unresolved[@]} unresolved targets from ${version} (build ${build})..."
-	for target in "${unresolved[@]}"; do
+	for i in "${unresolved[@]}"; do
+		target="${targets[i]}"
 		IFS=/ read -r platform arch kind <<<"$target"
 		url="https://downloads.claude.ai/releases/${platform}/${arch}/${version}/Claude-${build}.${kind}"
-		if probe "$url" | grep -qiE '^HTTP/[0-9.]+ 20[06]'; then
+		if grep -qiE '^HTTP/[0-9.]+ 20[06]' <<<"$(probe "$url")"; then
 			echo "  ${target} -> ${url##*/}"
-			url_of["$target"]="$url"
+			url_of[i]="$url"
 		else
 			echo "Error: ${target} is not published at ${url}" >&2
 			exit 1
@@ -183,8 +186,9 @@ if ! $dry_run; then
 	: >"$sums_path"
 fi
 
-for target in "${targets[@]}"; do
-	url="${url_of[$target]}"
+for i in "${!targets[@]}"; do
+	target="${targets[i]}"
+	url="${url_of[i]}"
 	IFS=/ read -r platform arch kind <<<"$target"
 	file="claude-desktop-${version}-${platform}-${arch}.${kind}"
 

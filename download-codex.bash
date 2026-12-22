@@ -78,7 +78,10 @@ fi
 # self-contained package: codex plus the codex-code-mode-host, rg, and — on
 # Linux — bwrap helpers). Deriving the list from the release means newly added
 # targets are picked up automatically instead of silently going unmirrored.
-mapfile -t targets < <(jq -r '.assets[].name
+targets=()
+while IFS= read -r target; do
+	targets+=("$target")
+done < <(jq -r '.assets[].name
 	| select(startswith("codex-package-") and endswith(".tar.gz"))
 	| ltrimstr("codex-package-") | rtrimstr(".tar.gz")' <<<"$metadata" | sort)
 if ((${#targets[@]} == 0)); then

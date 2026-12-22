@@ -69,7 +69,10 @@ fi
 
 # Mirror whatever the release manifest publishes, so newly added platforms are
 # picked up automatically instead of silently going unmirrored.
-mapfile -t platforms < <(jq -r '.artifacts | keys[]' <<<"$release_json")
+platforms=()
+while IFS= read -r platform; do
+	platforms+=("$platform")
+done < <(jq -r '.artifacts | keys[]' <<<"$release_json")
 if ((${#platforms[@]} == 0)); then
 	echo "Error: release manifest lists no artifacts." >&2
 	exit 1
@@ -140,6 +143,7 @@ for i in "${!files[@]}"; do
 		local_size=$(wc -c <"$file" | tr -dc '0-9')
 		if [[ $local_size == "$size" && "$(sha256_of "$file")" == "$checksum" ]]; then
 			echo "  already complete, skipping"
+			[[ $ext == .pkg ]] || chmod +x "$file"
 			printf '%s  %s\n' "$checksum" "$file" >>"$sums_path"
 			continue
 		fi

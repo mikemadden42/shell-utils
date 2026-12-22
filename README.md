@@ -456,8 +456,7 @@ also matches the advertised size.
 overrides (`CURSOR_INSTALL_URL`, `CURSOR_DOWNLOAD_BASE`, `CURSOR_VERSION`). It
 needs no `curl`, checksum tool, `gzip` or `unzip`: the core
 `IO::Uncompress::Gunzip` and `IO::Uncompress::Unzip` modules test the
-archives, so the zip check always runs, where the bash script skips it when
-`unzip` is missing. Reading a zip front to back never touches its central
+archives, where the bash script requires `gzip` and `unzip`. Reading a zip front to back never touches its central
 directory, so the port also checks that the directory and its end records
 agree with the entries it read.
 
@@ -504,7 +503,8 @@ GitHub's asset metadata, falling back to the release's `SHASUMS256.txt`, and an
 existing file is kept when its digest matches.
 
 It needs `curl` and `jq`. Set `GITHUB_TOKEN` to raise the GitHub API rate
-limit, and `BUN_RELEASE_API_URL` to point it at a mirror.
+limit, and `BUN_RELEASE_API_URL` to point it at a mirror. The token is sent
+only to `https://api.github.com`, never to a mirror.
 
 ## Go releases
 

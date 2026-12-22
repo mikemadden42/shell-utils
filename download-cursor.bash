@@ -46,11 +46,14 @@ PLATFORMS=(
 	windows/x64
 )
 
-command -v curl >/dev/null ||
-	{
-		echo "Error: curl is required." >&2
-		exit 1
-	}
+# gzip and unzip test each archive, the only integrity check there is.
+for required in curl gzip unzip; do
+	command -v "$required" >/dev/null ||
+		{
+			echo "Error: required command not found: ${required}" >&2
+			exit 1
+		}
+done
 
 if command -v sha256sum >/dev/null; then
 	sha256=(sha256sum)
@@ -80,8 +83,6 @@ archive_ok() {
 		gzip -t "$1" 2>/dev/null
 		;;
 	*.zip)
-		# Treat a missing unzip as "cannot check" rather than a failure.
-		command -v unzip >/dev/null || return 0
 		unzip -tqq "$1" >/dev/null 2>&1
 		;;
 	*) return 0 ;;
@@ -94,7 +95,10 @@ version="$VERSION_INPUT"
 if [[ $version == latest ]]; then
 	echo "Resolving latest version from ${INSTALL_URL}..."
 	install_script="$(metadata_curl "$INSTALL_URL" -fsSL --connect-timeout 10 --max-time 30)"
-	mapfile -t found < <(grep -oE '20[0-9]{2}\.[0-9]{2}\.[0-9]{2}-[0-9a-f]{6,40}' <<<"$install_script" | sort -u)
+	found=()
+	while IFS= read -r line; do
+		found+=("$line")
+	done < <(grep -oE '20[0-9]{2}\.[0-9]{2}\.[0-9]{2}-[0-9a-f]{6,40}' <<<"$install_script" | sort -u)
 	if ((${#found[@]} != 1)); then
 		echo "Error: expected one version in the install script, found ${#found[@]}." >&2
 		exit 1

@@ -176,8 +176,9 @@ get_json() {
 	local args=(-sSL --connect-timeout 10 --max-time 30
 		-H 'Accept: application/vnd.github+json'
 		-H 'X-GitHub-Api-Version: 2022-11-28')
-	if [[ -n ${GITHUB_TOKEN-} ]]; then
-		[[ $protos == '=https' ]] || die "GITHUB_TOKEN requires an HTTPS metadata URL"
+	# Send the token only to the GitHub API itself, never to a mirror set via
+	# BUN_RELEASE_API_URL. (curl drops it on redirects to other hosts.)
+	if [[ -n ${GITHUB_TOKEN-} && $url == https://api.github.com/* ]]; then
 		args+=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
 	fi
 	args+=(--proto "$protos" --proto-redir '=https')
