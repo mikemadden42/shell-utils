@@ -28,6 +28,11 @@ source "$(dirname "$script_path")/mirror-common.bash"
 #
 # Usage: download-pi.bash [VERSION]   (VERSION defaults to latest)
 
+if [[ ${1-} == -h || ${1-} == --help ]]; then
+	print_script_help "$script_path"
+	exit 0
+fi
+
 REPO="${PI_REPO:-earendil-works/pi}"
 REPO_URL="https://github.com/${REPO}"
 API_URL="https://api.github.com/repos/${REPO}"

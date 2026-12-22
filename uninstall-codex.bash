@@ -92,7 +92,9 @@ if $dry_run; then
 fi
 
 if ! $assume_yes; then
-	read -r -p "Remove these? [y/N] " answer
+	# With no terminal, read meets end of input: treat that as "no".
+	answer=""
+	read -r -p "Remove these? [y/N] " answer || echo
 	case "$answer" in
 	y | Y | yes | YES) ;;
 	*)

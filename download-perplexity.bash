@@ -25,6 +25,11 @@ source "$(dirname "$script_path")/mirror-common.bash"
 #
 # Usage: download-perplexity.bash [CHANNEL]   (defaults to production)
 
+if [[ ${1-} == -h || ${1-} == --help ]]; then
+	print_script_help "$script_path"
+	exit 0
+fi
+
 HOST="${PERPLEXITY_SETUP_HOST:-https://releases.perplexity.ai}"
 CHANNEL="${1:-${PERPLEXITY_CHANNEL:-production}}"
 

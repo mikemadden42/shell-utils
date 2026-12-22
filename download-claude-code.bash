@@ -24,6 +24,11 @@ source "$(dirname "$script_path")/mirror-common.bash"
 #
 # Usage: download-claude-code.bash [VERSION]   (VERSION defaults to stable)
 
+if [[ ${1-} == -h || ${1-} == --help ]]; then
+	print_script_help "$script_path"
+	exit 0
+fi
+
 VERSION_INPUT="${1:-${CLAUDE_CODE_RELEASE:-stable}}"
 BASE_URL="${CLAUDE_CODE_RELEASES_BASE_URL:-https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/claude-code-releases}"
 

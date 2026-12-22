@@ -25,6 +25,11 @@ source "$(dirname "$script_path")/mirror-common.bash"
 #
 # Usage: download-qwen.bash [VERSION]   (VERSION defaults to latest)
 
+if [[ ${1-} == -h || ${1-} == --help ]]; then
+	print_script_help "$script_path"
+	exit 0
+fi
+
 RELEASE_BASE="${QWEN_RELEASE_BASE:-https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/releases/qwen-code}"
 VERSION_INPUT="${1:-${QWEN_INSTALL_VERSION:-latest}}"
 

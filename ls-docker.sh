@@ -1,6 +1,15 @@
 #!/bin/sh
 
-for i in docker docker-compose; do
-	$i --version 2>&1
+# Records the Docker and Compose versions in ~/docker.txt. Compose v2 is the
+# "docker compose" plugin; the standalone v1 docker-compose is included only
+# where it is still installed.
+{
+	docker --version 2>&1
 	echo
-done >~/docker.txt
+	docker compose version 2>&1
+	echo
+	if command -v docker-compose >/dev/null; then
+		docker-compose --version 2>&1
+		echo
+	fi
+} >~/docker.txt

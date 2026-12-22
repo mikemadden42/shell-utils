@@ -21,12 +21,22 @@ extensions=(
 	wholroyd.jinja
 )
 
+if ! command -v code >/dev/null; then
+	echo "Error: the VS Code 'code' command is not on your PATH." >&2
+	exit 1
+fi
+
 echo "Starting VS Code extension installation..."
 
 # Loop through the array and install each extension
+failed=()
 for extension in "${extensions[@]}"; do
 	echo "Installing: $extension"
-	code --install-extension "$extension" --force
+	code --install-extension "$extension" --force || failed+=("$extension")
 done
 
-echo "All extensions have been processed!"
+if ((${#failed[@]})); then
+	echo "Error: these extensions failed to install: ${failed[*]}" >&2
+	exit 1
+fi
+echo "All extensions have been installed!"

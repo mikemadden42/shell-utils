@@ -24,6 +24,11 @@ source "$(dirname "$script_path")/mirror-common.bash"
 #
 # Usage: download-opencode.bash [VERSION]   (defaults to latest)
 
+if [[ ${1-} == -h || ${1-} == --help ]]; then
+	print_script_help "$script_path"
+	exit 0
+fi
+
 VERSION_INPUT="${1:-${OPENCODE_VERSION:-latest}}"
 LATEST_URL="${OPENCODE_LATEST_URL:-https://opencode.ai/update/api/latest/cli/npm}"
 PACKAGE="${OPENCODE_PACKAGE:-@opencode/cli}"

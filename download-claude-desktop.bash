@@ -81,6 +81,10 @@ targets=()
 while (($#)); do
 	case "$1" in
 	--dry-run | -n) dry_run=true ;;
+	-h | --help)
+		print_script_help "$script_path"
+		exit 0
+		;;
 	-*)
 		echo "Error: unknown option '$1'." >&2
 		exit 1

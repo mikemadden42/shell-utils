@@ -3,9 +3,14 @@
 # Replace with your desired date in the past (YYYY-MM-DD format)
 past_date="2020-07-06"
 
-# Get timestamps in seconds since epoch for today and past date
+# Get timestamps in seconds since epoch for today and the past date's local
+# midnight: GNU date reads it with --date, BSD/macOS date with -j -f.
 now_seconds=$(date +%s)
-past_seconds=$(date +%s --date="$past_date")
+if ! past_seconds=$(date +%s --date="$past_date" 2>/dev/null) &&
+	! past_seconds=$(date -j -f '%Y-%m-%d %H:%M:%S' "$past_date 00:00:00" +%s 2>/dev/null); then
+	echo "Error: could not read the date '$past_date' (expected YYYY-MM-DD)." >&2
+	exit 1
+fi
 
 # Calculate the difference in seconds
 difference_seconds=$((now_seconds - past_seconds))

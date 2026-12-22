@@ -11,6 +11,24 @@ check_mirror_names() {
 	' >&2
 }
 
+# Print the calling script's header comment, the block right after the line
+# that sources this file, as its --help text.
+print_script_help() {
+	awk '
+		!sourced { if (/mirror-common\.bash"$/) sourced = 1; next }
+		/^#/ {
+			if (printed) for (; blanks > 0; blanks--) print ""
+			blanks = 0
+			sub(/^# ?/, "")
+			print
+			printed = 1
+			next
+		}
+		/^$/ { blanks++; next }
+		{ exit }
+	' "$1"
+}
+
 # HTTPS for remote sources; support explicit unauthenticated loopback mirrors.
 mirror_protocols() {
 	if [[ $1 == https://* ]]; then

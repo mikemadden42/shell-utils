@@ -21,6 +21,11 @@ source "$(dirname "$script_path")/mirror-common.bash"
 #
 # Usage: download-codex.bash [VERSION]   (VERSION defaults to latest)
 
+if [[ ${1-} == -h || ${1-} == --help ]]; then
+	print_script_help "$script_path"
+	exit 0
+fi
+
 VERSION_INPUT="${1:-${CODEX_RELEASE:-latest}}"
 BASE_URL="${CODEX_RELEASES_BASE_URL:-https://releases.openai.com/codex}"
 

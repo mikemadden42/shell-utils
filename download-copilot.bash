@@ -25,6 +25,11 @@ source "$(dirname "$script_path")/mirror-common.bash"
 #
 # Usage: download-copilot.bash [VERSION]   (VERSION defaults to latest)
 
+if [[ ${1-} == -h || ${1-} == --help ]]; then
+	print_script_help "$script_path"
+	exit 0
+fi
+
 REPO_URL="${COPILOT_REPO_URL:-https://github.com/github/copilot-cli}"
 VERSION_INPUT="${1:-${COPILOT_VERSION:-latest}}"
 

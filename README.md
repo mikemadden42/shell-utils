@@ -534,9 +534,9 @@ It needs `curl`, `jq` and a SHA256 tool, and honours `GO_DL_INDEX_URL` and
 ## Days since a date
 
 `diff-days.bash` prints the whole days between today and the date set in
-`past_date`. It needs GNU `date` for `--date`; macOS `date` rejects that, and
-the script then counts from 1970 instead and still exits 0. `diff-days.pl` is a
-Perl 5.34 port with the same output that works on both, using the core
+`past_date`, read as local midnight with GNU `date --date` or, on macOS,
+`date -j -f`; it exits non-zero if neither can read it. `diff-days.pl` is a
+Perl 5.34 port with the same output, using the core
 `Time::Local` module to read the date as local midnight, as GNU `date` does,
 and exiting non-zero for an invalid date.
 

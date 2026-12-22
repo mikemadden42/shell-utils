@@ -72,6 +72,12 @@ for exclude in "${EXCLUDES[@]}"; do
 done
 need_kb=$(du -sk "${du_excludes[@]}" "$BACKUP_USER" 2>/dev/null | cut -f1)
 free_kb=$(df -Pk "$real_target" | awk 'NR == 2 { print $4 }')
+# du still prints a total when some files are unreadable, so only a missing
+# number means the measurement failed.
+if [[ ! $need_kb =~ ^[0-9]+$ || ! $free_kb =~ ^[0-9]+$ ]]; then
+	echo "Could not measure ${BACKUP_USER} or the free space on ${real_target}; refusing to start."
+	exit 1
+fi
 printf 'To archive: %s GiB uncompressed; free on %s: %s GiB\n' \
 	"$((need_kb / 1048576))" "$real_target" "$((free_kb / 1048576))"
 if [ "$need_kb" -gt "$free_kb" ]; then
@@ -112,7 +118,11 @@ if [ "$TAR_STATUS" -eq 1 ]; then
 fi
 
 cd "$TARGET_DIR" || exit 1
-sha256sum "$ARCHIVE_NAME" >"${ARCHIVE_NAME}.sha256"
+# Keep the archive if only the checksum fails (exit 1 skips the cleanup).
+if ! sha256sum "$ARCHIVE_NAME" >"${ARCHIVE_NAME}.sha256"; then
+	echo "Error: could not write ${ARCHIVE_NAME}.sha256; the archive itself was written."
+	exit 1
+fi
 
 printf 'Wrote %s (%s)\n' "$ARCHIVE_PATH" "$(du -h "$ARCHIVE_NAME" | cut -f1)"
 cat "${ARCHIVE_NAME}.sha256"

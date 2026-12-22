@@ -29,6 +29,11 @@ source "$(dirname "$script_path")/mirror-common.bash"
 #
 # Usage: download-cursor.bash [VERSION]   (VERSION defaults to latest)
 
+if [[ ${1-} == -h || ${1-} == --help ]]; then
+	print_script_help "$script_path"
+	exit 0
+fi
+
 INSTALL_URL="${CURSOR_INSTALL_URL:-https://cursor.com/install}"
 BASE_URL="${CURSOR_DOWNLOAD_BASE:-https://downloads.cursor.com/lab}"
 VERSION_INPUT="${1:-${CURSOR_VERSION:-latest}}"

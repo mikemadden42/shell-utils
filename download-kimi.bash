@@ -21,6 +21,11 @@ source "$(dirname "$script_path")/mirror-common.bash"
 #
 # Usage: download-kimi.bash [VERSION]   (VERSION defaults to latest)
 
+if [[ ${1-} == -h || ${1-} == --help ]]; then
+	print_script_help "$script_path"
+	exit 0
+fi
+
 BASE_URL="${KIMI_DOWNLOAD_BASE:-https://code.kimi.com/kimi-code}"
 BINARY_BASE="${BASE_URL}/binaries"
 VERSION_INPUT="${1:-${KIMI_VERSION:-latest}}"
