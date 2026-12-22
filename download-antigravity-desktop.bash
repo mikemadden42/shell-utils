@@ -57,6 +57,33 @@ EXTRAS=(
 	"arm64-linux linux-arm/Antigravity.AppImage"
 )
 
+usage() {
+	cat <<'EOF'
+Usage: download-antigravity-desktop.bash
+
+Download the latest release of the Antigravity desktop app builds into
+antigravity-desktop-<version>/, each file checked against the SHA512 and
+size its update manifest publishes, or for builds no manifest lists, the
+size the server reports. It takes no arguments.
+
+Environment overrides: ANTIGRAVITY_DESKTOP_BASE_URL
+EOF
+}
+
+if (($#)); then
+	case "$1" in
+	-h | --help)
+		usage
+		exit 0
+		;;
+	*)
+		printf 'Error: unexpected argument '\''%s'\''.\n\n' "$1" >&2
+		usage >&2
+		exit 1
+		;;
+	esac
+fi
+
 for required in curl base64 od gzip; do
 	command -v "$required" >/dev/null ||
 		{
@@ -128,6 +155,8 @@ manifest_files() {
 
 listed() {
 	local seen
+	# Bash before 4.4 calls an empty array unbound under set -u.
+	((${#files[@]})) || return 1
 	for seen in "${files[@]}"; do
 		[[ $seen == "$1" ]] && return 0
 	done

@@ -5,9 +5,10 @@ use warnings;
 use Digest::SHA;
 use File::Path qw(make_path);
 use File::Temp ();
-use FindBin qw($RealBin);
+use FindBin    qw($RealBin);
 use lib $RealBin;
-use MirrorPublish qw(check_mirror_names lock_mirror publish_mirror metadata_request);
+use MirrorPublish
+    qw(check_mirror_names lock_mirror publish_mirror metadata_request);
 use HTTP::Tiny;
 use JSON::PP;
 use Time::Local qw(timegm);
@@ -238,13 +239,14 @@ my @artifacts;
 say "Fetching manifests from $base_url...";
 for my $platform (@PLATFORMS) {
 
-    my $res = metadata_request( $api, 'GET', "$base_url/manifests/$platform.json" );
+    my $res =
+        metadata_request( $api, 'GET', "$base_url/manifests/$platform.json" );
     if ( !$res->{success} ) {
         if ( $res->{status} == 404 && $platform =~ /_musl\z/ ) {
             say "  [$platform] manifest unavailable (HTTP 404), skipping";
             next;
         }
-        fail("could not fetch manifest for $platform: " . describe($res));
+        fail( "could not fetch manifest for $platform: " . describe($res) );
     }
     my $manifest = eval { $json->decode( $res->{content} ) };
     $manifest = {} if ref $manifest ne 'HASH';
@@ -261,7 +263,9 @@ for my $platform (@PLATFORMS) {
         $VERSION = $ver;
     }
     elsif ( $ver ne $VERSION ) {
-        fail("$platform version $ver differs from $VERSION; retry after the rollout.");
+        fail(
+            "$platform version $ver differs from $VERSION; retry after the rollout."
+        );
     }
 
     my $ext =
@@ -285,7 +289,8 @@ printf "Version %s (%d artifacts)\n", $VERSION, scalar @artifacts;
 my $outdir = "antigravity-$VERSION";
 make_path($outdir);
 chdir $outdir or fail("cannot cd to $outdir: $!");
-my $stage_dir = File::Temp->newdir( ".download.XXXXXXXX", DIR => ".", CLEANUP => 1 );
+my $stage_dir =
+    File::Temp->newdir( ".download.XXXXXXXX", DIR => ".", CLEANUP => 1 );
 lock_mirror($stage_dir);
 
 my $sums_file = "antigravity-$VERSION-SHA512SUMS.txt";

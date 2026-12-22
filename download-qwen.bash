@@ -73,19 +73,26 @@ fi
 VERSION="${version_path#v}"
 base="${RELEASE_BASE}/${version_path}"
 
+# Fetch the checksum list before creating anything, so a version that does
+# not exist leaves no empty mirror directory behind.
+echo "Fetching SHA256SUMS for ${version_path}..."
+upstream_sums="$(metadata_curl "${base}/SHA256SUMS" -fsSL --connect-timeout 10 --max-time 30)" || {
+	echo "Error: could not fetch SHA256SUMS for ${version_path}; is ${VERSION} a published version?" >&2
+	exit 1
+}
+# curl 8.14 can exit 0 on an HTTP error it does not retry, with no output.
+[[ -n $upstream_sums ]] || {
+	echo "Error: SHA256SUMS for ${version_path} is empty or missing." >&2
+	exit 1
+}
+
 outdir="qwen-code-${VERSION}"
 mkdir -p "$outdir"
 cd "$outdir"
 stage_dir="$(mktemp -d .download.XXXXXXXX)"
 trap 'cleanup_mirror_stage "$stage_dir"' EXIT
 lock_mirror "$stage_dir"
-
-echo "Fetching SHA256SUMS for ${version_path}..."
-metadata_curl "${base}/SHA256SUMS" -fsSL --connect-timeout 10 --max-time 30 -o "$stage_dir/.upstream-sums"
-[[ -s "$stage_dir/.upstream-sums" ]] || {
-	echo "Error: SHA256SUMS is empty or missing." >&2
-	exit 1
-}
+printf '%s\n' "$upstream_sums" >"$stage_dir/.upstream-sums"
 
 # SHA256SUMS drives the mirror: one "<sha256>  [*]<name>" line per archive.
 names=() digests=()

@@ -6,7 +6,7 @@ use Digest::MD5;
 use Digest::SHA;
 use File::Path qw(make_path);
 use File::Temp ();
-use FindBin qw($RealBin);
+use FindBin    qw($RealBin);
 use lib $RealBin;
 use MirrorPublish qw(check_mirror_names lock_mirror publish_mirror);
 use HTTP::Tiny;
@@ -323,7 +323,7 @@ say "Mirroring Claude desktop $version (build $build)...";
 
 my $outdir    = "claude-desktop-$version";
 my $sums_file = "claude-desktop-$version-sha256sums.txt";
-my @files = map {
+my @files     = map {
     my ( $platform, $arch, $kind ) = split m{/}, $_;
     "claude-desktop-$version-$platform-$arch.$kind";
 } @targets;
@@ -333,7 +333,8 @@ my ( $sums, $stage_dir, $sums_path );
 if ( !$dry_run ) {
     make_path($outdir);
     chdir $outdir or fail("cannot cd to $outdir: $!");
-    $stage_dir = File::Temp->newdir( ".download.XXXXXXXX", DIR => ".", CLEANUP => 1 );
+    $stage_dir =
+        File::Temp->newdir( ".download.XXXXXXXX", DIR => ".", CLEANUP => 1 );
     lock_mirror($stage_dir);
     $sums_path = "$stage_dir/.sums";
     open $sums, '>', $sums_path or fail("cannot write $sums_file: $!");

@@ -5,9 +5,10 @@ use warnings;
 use Digest::SHA;
 use File::Path qw(make_path);
 use File::Temp ();
-use FindBin qw($RealBin);
+use FindBin    qw($RealBin);
 use lib $RealBin;
-use MirrorPublish qw(check_mirror_names lock_mirror publish_mirror metadata_request);
+use MirrorPublish
+    qw(check_mirror_names lock_mirror publish_mirror metadata_request);
 use HTTP::Tiny;
 use Time::Local qw(timegm);
 
@@ -249,20 +250,24 @@ fail("invalid version '$version_input' (tag '$tag').")
 
 my $base = "$repo_url/releases/download/$tag";
 
+# Fetch the checksum list before creating anything, so a version that does
+# not exist leaves no empty mirror directory behind.
+say "Fetching SHA256SUMS.txt for $tag...";
+my $listing = get_text("$base/SHA256SUMS.txt");
+fail('SHA256SUMS.txt is empty or missing.') if $listing eq '';
+
 my $outdir = "copilot-cli-$VERSION";
 make_path($outdir);
 chdir $outdir or fail("cannot cd to $outdir: $!");
-my $stage_dir = File::Temp->newdir( ".download.XXXXXXXX", DIR => ".", CLEANUP => 1 );
+my $stage_dir =
+    File::Temp->newdir( ".download.XXXXXXXX", DIR => ".", CLEANUP => 1 );
 lock_mirror($stage_dir);
 
-say "Fetching SHA256SUMS.txt for $tag...";
-my $listing = get_text("$base/SHA256SUMS.txt");
 my $upstream_path = "$stage_dir/.upstream-sums";
 open my $fh, '>:raw', $upstream_path
     or fail("cannot write SHA256SUMS.txt: $!");
 print {$fh} $listing;
 close $fh or fail("cannot write SHA256SUMS.txt: $!");
-fail('SHA256SUMS.txt is empty or missing.') if $listing eq '';
 
 my $sums_file = "copilot-cli-$VERSION-SHA256SUMS.txt";
 my $sums_path = "$stage_dir/.sums";
@@ -320,7 +325,8 @@ for my $artifact (@artifacts) {
 close $sums or fail("cannot write $sums_file: $!");
 fail('SHA256SUMS.txt listed no copilot-* assets.') if !$mirrored;
 
-publish_mirror( $stage_dir, $sums_path, $sums_file, $upstream_path, 'SHA256SUMS.txt' );
+publish_mirror( $stage_dir, $sums_path, $sums_file, $upstream_path,
+    'SHA256SUMS.txt' );
 
 say '';
 say "Mirrored $mirrored assets; SHA256 sums written to $outdir/$sums_file";

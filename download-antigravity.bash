@@ -43,6 +43,32 @@ PLATFORMS=(
 	windows_arm64
 )
 
+usage() {
+	cat <<'EOF'
+Usage: download-antigravity.bash
+
+Download the latest release of the Antigravity CLI (agy) builds into
+antigravity-<version>/, each file checked against the SHA512 its platform
+manifest publishes. It takes no arguments.
+
+Environment overrides: ANTIGRAVITY_BASE_URL
+EOF
+}
+
+if (($#)); then
+	case "$1" in
+	-h | --help)
+		usage
+		exit 0
+		;;
+	*)
+		printf 'Error: unexpected argument '\''%s'\''.\n\n' "$1" >&2
+		usage >&2
+		exit 1
+		;;
+	esac
+fi
+
 for required in curl jq; do
 	command -v "$required" >/dev/null ||
 		{

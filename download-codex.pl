@@ -5,9 +5,10 @@ use warnings;
 use Digest::SHA;
 use File::Path qw(make_path);
 use File::Temp ();
-use FindBin qw($RealBin);
+use FindBin    qw($RealBin);
 use lib $RealBin;
-use MirrorPublish qw(check_mirror_names lock_mirror publish_mirror metadata_request);
+use MirrorPublish
+    qw(check_mirror_names lock_mirror publish_mirror metadata_request);
 use HTTP::Tiny;
 use JSON::PP;
 use Time::Local qw(timegm);
@@ -269,7 +270,8 @@ printf "Mirroring %d targets...\n", scalar @targets;
 my $outdir = "codex-$VERSION";
 make_path($outdir);
 chdir $outdir or fail("cannot cd to $outdir: $!");
-my $stage_dir = File::Temp->newdir( ".download.XXXXXXXX", DIR => ".", CLEANUP => 1 );
+my $stage_dir =
+    File::Temp->newdir( ".download.XXXXXXXX", DIR => ".", CLEANUP => 1 );
 lock_mirror($stage_dir);
 
 my $sums_file = "codex-$VERSION-SHA256SUMS.txt";

@@ -47,6 +47,32 @@ APPCASTS=(
 DEB_ARCHES=(amd64 arm64)
 RPM_ARCHES=(x86_64 aarch64)
 
+usage() {
+	cat <<'EOF'
+Usage: download-chatgpt-desktop.bash
+
+Download the latest release of the ChatGPT desktop app for macOS and Linux
+into chatgpt-desktop-<version>/, each file checked against the signatures
+and checksums its update feeds publish. It takes no arguments.
+
+Environment overrides: CHATGPT_DESKTOP_BASE_URL
+EOF
+}
+
+if (($#)); then
+	case "$1" in
+	-h | --help)
+		usage
+		exit 0
+		;;
+	*)
+		printf 'Error: unexpected argument '\''%s'\''.\n\n' "$1" >&2
+		usage >&2
+		exit 1
+		;;
+	esac
+fi
+
 for required in curl openssl zstd awk; do
 	command -v "$required" >/dev/null ||
 		{

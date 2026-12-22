@@ -45,6 +45,32 @@ PLATFORMS=(
 	linux-arm64
 )
 
+usage() {
+	cat <<'EOF'
+Usage: download-cursor-ide.bash
+
+Download the latest release of the Cursor IDE installers into
+cursor-ide-<version>/, each file checked against the length and S3 ETag the
+server reports. It takes no arguments.
+
+Environment overrides: CURSOR_DOWNLOAD_API, CURSOR_RELEASE_TRACK
+EOF
+}
+
+if (($#)); then
+	case "$1" in
+	-h | --help)
+		usage
+		exit 0
+		;;
+	*)
+		printf 'Error: unexpected argument '\''%s'\''.\n\n' "$1" >&2
+		usage >&2
+		exit 1
+		;;
+	esac
+fi
+
 for required in curl jq openssl dd; do
 	command -v "$required" >/dev/null ||
 		{

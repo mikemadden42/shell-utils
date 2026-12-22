@@ -3,10 +3,11 @@ package MirrorPublish;
 use v5.34;
 use warnings;
 use Exporter 'import';
-use Fcntl qw(O_WRONLY O_CREAT O_NOFOLLOW LOCK_EX LOCK_NB);
+use Fcntl      qw(O_WRONLY O_CREAT O_NOFOLLOW LOCK_EX LOCK_NB);
 use File::Path qw(remove_tree);
 
-our @EXPORT_OK = qw(check_mirror_names lock_mirror publish_mirror metadata_request);
+our @EXPORT_OK =
+    qw(check_mirror_names lock_mirror publish_mirror metadata_request);
 
 my ( $locked_stage, $guard );
 
@@ -22,10 +23,14 @@ sub lock_mirror {
     if ( -l '.mirror-lock' ) {
         my $old = readlink '.mirror-lock';
         die "Error: unrecognized mirror lock target.\n"
-            if !defined $old || $old !~ m{^(?:\./)?\.download\.[A-Za-z0-9]+\z} || -l $old;
-        die "Error: legacy mirror lock; confirm no older run is active before removing .mirror-lock.\n"
+            if !defined $old
+            || $old !~ m{^(?:\./)?\.download\.[A-Za-z0-9]+\z}
+            || -l $old;
+        die
+            "Error: legacy mirror lock; confirm no older run is active before removing .mirror-lock.\n"
             if -e $old && !-f "$old/.guarded";
-        die "Error: publication was interrupted; recovery files are in $old/.backup.\n"
+        die
+            "Error: publication was interrupted; recovery files are in $old/.backup.\n"
             if -f "$old/.backup/.publishing";
         remove_tree($old);
         die "Error: cannot remove abandoned staging directory $old.\n"
@@ -41,8 +46,8 @@ sub lock_mirror {
     symlink "$stage", '.mirror-lock'
         or die "Error: mirror is locked by another run (.mirror-lock): $!\n";
     $locked_stage = $stage;
-    $SIG{INT}  = sub { exit 130 };
-    $SIG{TERM} = sub { exit 143 };
+    $SIG{INT}     = sub { exit 130 };
+    $SIG{TERM}    = sub { exit 143 };
 }
 
 # Older HTTP::Tiny releases follow HTTPS-to-HTTP redirects by default. All
@@ -53,9 +58,13 @@ sub metadata_request {
     for my $hop ( 0 .. 5 ) {
         die "Error: refusing non-HTTPS metadata URL: $url.\n"
             if $url !~ m{^https://}i
-            && ( $hop || $url !~ m{^http://(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]+)?(?:/|\?|\z)}i );
+            && ( $hop
+            || $url
+            !~ m{^http://(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]+)?(?:/|\?|\z)}i
+            );
 
-        my $res = $method eq 'HEAD'
+        my $res =
+              $method eq 'HEAD'
             ? $client->head( $url, $options )
             : $client->get( $url, $options );
         my $location = $res->{headers}{location};
@@ -65,6 +74,7 @@ sub metadata_request {
         }
         die "Error: too many metadata redirects fetching $url.\n" if $hop == 5;
         die "Error: invalid metadata redirect from $url.\n" if ref $location;
+
         # Resolve absolute, scheme-relative, root-relative, query-only and
         # ordinary relative locations before checking the next hop's scheme.
         if ( $location =~ m{^[A-Za-z][A-Za-z0-9+.-]*:} ) {
@@ -97,7 +107,8 @@ sub metadata_request {
 END {
     if ( defined $locked_stage ) {
         if ( -f "$locked_stage/.backup/.publishing" ) {
-            warn "Error: publication was interrupted; recovery files are in $locked_stage/.backup.\n";
+            warn
+                "Error: publication was interrupted; recovery files are in $locked_stage/.backup.\n";
         }
         elsif ( ( readlink '.mirror-lock' // '' ) eq "$locked_stage" ) {
             unlink '.mirror-lock';
@@ -142,6 +153,7 @@ sub publish_mirror {
     $stage->unlink_on_destroy(0);
     my ( @saved, @installed );
     my $ok = eval {
+
         # Back up checksum lists first and publish them last.
         for my $index ( reverse 0 .. $#sources ) {
             my $name = $sources[$index][1];
@@ -158,12 +170,13 @@ sub publish_mirror {
         1;
     };
     if ($ok) {
-        unlink "$backup/.publishing" or die "Error: cannot clear publication marker: $!\n";
+        unlink "$backup/.publishing"
+            or die "Error: cannot clear publication marker: $!\n";
         $stage->unlink_on_destroy(1);
         return;
     }
 
-    my $error = $@;
+    my $error           = $@;
     my $rollback_failed = 0;
     for my $name ( reverse @installed ) {
         $rollback_failed = 1 if !unlink $name;
@@ -176,7 +189,8 @@ sub publish_mirror {
     if ($rollback_failed) {
         die "Error: $error rollback failed; recovery files are in $backup.\n";
     }
-    unlink "$backup/.publishing" or die "Error: cannot clear publication marker: $!\n";
+    unlink "$backup/.publishing"
+        or die "Error: cannot clear publication marker: $!\n";
     $stage->unlink_on_destroy(1);
     die "Error: $error";
 }

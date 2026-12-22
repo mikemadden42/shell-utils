@@ -5,9 +5,10 @@ use warnings;
 use Digest::SHA;
 use File::Path qw(make_path);
 use File::Temp ();
-use FindBin qw($RealBin);
+use FindBin    qw($RealBin);
 use lib $RealBin;
-use MirrorPublish qw(check_mirror_names lock_mirror publish_mirror metadata_request);
+use MirrorPublish
+    qw(check_mirror_names lock_mirror publish_mirror metadata_request);
 use HTTP::Tiny;
 use JSON::PP;
 use Time::Local qw(timegm);
@@ -254,7 +255,8 @@ printf "Downloading version %s (%d platforms)...\n", $VERSION,
 my $outdir = "claude-$VERSION";
 make_path($outdir);
 chdir $outdir or fail("cannot cd to $outdir: $!");
-my $stage_dir = File::Temp->newdir( ".download.XXXXXXXX", DIR => ".", CLEANUP => 1 );
+my $stage_dir =
+    File::Temp->newdir( ".download.XXXXXXXX", DIR => ".", CLEANUP => 1 );
 lock_mirror($stage_dir);
 
 my $sums_file = "claude-$VERSION-sha256sums.txt";
@@ -277,7 +279,7 @@ for my $platform (@platforms) {
         || $size   !~ /^[0-9]+\z/;
     fail("unsafe platform or binary name for $platform.")
         if $platform !~ /^[A-Za-z0-9][A-Za-z0-9._+-]*\z/
-        || $binary !~ /^[A-Za-z0-9][A-Za-z0-9._+-]*\z/;
+        || $binary   !~ /^[A-Za-z0-9][A-Za-z0-9._+-]*\z/;
 
     # Local names keep the platform in the filename; the manifest's binary name
     # only contributes its extension (claude vs claude.exe).
@@ -285,7 +287,7 @@ for my $platform (@platforms) {
     my $file = "claude-$VERSION-$platform$ext";
     my $url  = "$base_url/$VERSION/$platform/$binary";
 
-    push @files, $file;
+    push @files,     $file;
     push @artifacts, [ $platform, $file, $url, $digest, $size ];
 }
 

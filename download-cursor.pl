@@ -5,9 +5,10 @@ use warnings;
 use Digest::SHA;
 use File::Path qw(make_path);
 use File::Temp ();
-use FindBin qw($RealBin);
+use FindBin    qw($RealBin);
 use lib $RealBin;
-use MirrorPublish qw(check_mirror_names lock_mirror publish_mirror metadata_request);
+use MirrorPublish
+    qw(check_mirror_names lock_mirror publish_mirror metadata_request);
 use HTTP::Tiny;
 use IO::Uncompress::Gunzip qw($GunzipError);
 use IO::Uncompress::Unzip  qw($UnzipError);
@@ -437,7 +438,8 @@ printf "Downloading version %s (%d platforms)...\n", $VERSION,
 my $outdir = "cursor-agent-$VERSION";
 make_path($outdir);
 chdir $outdir or fail("cannot cd to $outdir: $!");
-my $stage_dir = File::Temp->newdir( ".download.XXXXXXXX", DIR => ".", CLEANUP => 1 );
+my $stage_dir =
+    File::Temp->newdir( ".download.XXXXXXXX", DIR => ".", CLEANUP => 1 );
 lock_mirror($stage_dir);
 
 my $sums_file = "cursor-agent-$VERSION-sha256sums.txt";
@@ -463,7 +465,7 @@ for my $platform (@PLATFORMS) {
     my $remote_size = remote_size_of($url);
     fail("no size reported for $url.") if $remote_size eq '';
     if ( -f $file ) {
-        if (   ( -s $file // 0 ) == $remote_size
+        if ( ( -s $file // 0 ) == $remote_size
             && archive_ok($file) )
         {
             say '  already complete, skipping';

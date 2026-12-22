@@ -72,19 +72,26 @@ fi
 
 base="${REPO_URL}/releases/download/${tag}"
 
+# Fetch the checksum list before creating anything, so a version that does
+# not exist leaves no empty mirror directory behind.
+echo "Fetching SHA256SUMS.txt for ${tag}..."
+upstream_sums="$(metadata_curl "${base}/SHA256SUMS.txt" -fsSL --connect-timeout 10 --max-time 30)" || {
+	echo "Error: could not fetch SHA256SUMS.txt for ${tag}; is ${VERSION} a published version?" >&2
+	exit 1
+}
+# curl 8.14 can exit 0 on an HTTP error it does not retry, with no output.
+[[ -n $upstream_sums ]] || {
+	echo "Error: SHA256SUMS.txt for ${tag} is empty or missing." >&2
+	exit 1
+}
+
 outdir="copilot-cli-${VERSION}"
 mkdir -p "$outdir"
 cd "$outdir"
 stage_dir="$(mktemp -d .download.XXXXXXXX)"
 trap 'cleanup_mirror_stage "$stage_dir"' EXIT
 lock_mirror "$stage_dir"
-
-echo "Fetching SHA256SUMS.txt for ${tag}..."
-metadata_curl "${base}/SHA256SUMS.txt" -fsSL --connect-timeout 10 --max-time 30 -o "$stage_dir/.upstream-sums"
-[[ -s "$stage_dir/.upstream-sums" ]] || {
-	echo "Error: SHA256SUMS.txt is empty or missing." >&2
-	exit 1
-}
+printf '%s\n' "$upstream_sums" >"$stage_dir/.upstream-sums"
 
 sums_file="copilot-cli-${VERSION}-SHA256SUMS.txt"
 sums_path="$stage_dir/.sums"

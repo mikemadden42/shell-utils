@@ -39,6 +39,32 @@ PLATFORMS=(
 	win32-arm64-user
 )
 
+usage() {
+	cat <<'EOF'
+Usage: download-antigravity-ide.bash
+
+Download the latest release of the Antigravity IDE builds into
+antigravity-ide-<version>/, each file checked against the SHA256 the update
+API publishes. It takes no arguments.
+
+Environment overrides: ANTIGRAVITY_IDE_BASE_URL
+EOF
+}
+
+if (($#)); then
+	case "$1" in
+	-h | --help)
+		usage
+		exit 0
+		;;
+	*)
+		printf 'Error: unexpected argument '\''%s'\''.\n\n' "$1" >&2
+		usage >&2
+		exit 1
+		;;
+	esac
+fi
+
 for required in curl jq; do
 	command -v "$required" >/dev/null ||
 		{
