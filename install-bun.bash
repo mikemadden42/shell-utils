@@ -101,7 +101,9 @@ github_repo="$GITHUB/oven-sh/bun"
 # If AVX2 isn't supported, use the -baseline build
 case "$target" in
 'darwin-x64'*)
-	if ! sysctl -a 2>/dev/null | grep machdep.cpu | grep -q AVX2; then
+	# A here-string, not a pipe: with pipefail, grep -q exiting early could
+	# fail sysctl with SIGPIPE and wrongly pick the baseline build.
+	if ! grep -q AVX2 <<<"$(sysctl -a 2>/dev/null | grep machdep.cpu)"; then
 		target="$target-baseline"
 	fi
 	;;
