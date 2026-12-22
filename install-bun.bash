@@ -49,6 +49,14 @@ success() {
 command -v unzip >/dev/null ||
 	error 'unzip is required to install bun'
 
+if command -v sha256sum >/dev/null; then
+	sha256=(sha256sum)
+elif command -v shasum >/dev/null; then
+	sha256=(shasum -a 256)
+else
+	error 'sha256sum or shasum is required to verify bun'
+fi
+
 if [[ $# -gt 2 ]]; then
 	error 'Too many arguments, only 2 are allowed. The first can be a specific tag of bun to install. (e.g. "bun-v0.1.4") The second can be a build variant of bun to install. (e.g. "debug-info")'
 fi
@@ -95,8 +103,13 @@ if [[ $target = darwin-x64 ]]; then
 fi
 
 GITHUB=${GITHUB-"https://github.com"}
+[[ $GITHUB == https://* ]] ||
+	error "GITHUB must be an https:// URL (got \"$GITHUB\")"
 
 github_repo="$GITHUB/oven-sh/bun"
+
+# HTTPS only, redirects included (GitHub sends downloads to its CDN).
+curl_https=(--proto '=https' --proto-redir '=https' --tlsv1.2)
 
 # If AVX2 isn't supported, use the -baseline build
 case "$target" in
@@ -123,11 +136,21 @@ if [[ $# = 2 && $2 = debug-info ]]; then
 	info "You requested a debug build of bun. More information will be shown if a crash occurs."
 fi
 
+# Pin "latest" to a tag first, so the zip and the checksum list it is
+# verified against come from the same release.
 if [[ $# = 0 ]]; then
-	bun_uri=$github_repo/releases/latest/download/bun-$target.zip
+	latest_url=$(curl --fail --silent --show-error --location --head "${curl_https[@]}" \
+		--output /dev/null --write-out '%{url_effective}' "$github_repo/releases/latest") ||
+		error "Failed to resolve the latest bun release"
+	tag=${latest_url##*/}
+	[[ $latest_url == */releases/tag/* && -n $tag ]] ||
+		error "Failed to resolve the latest bun release (got \"$latest_url\")"
 else
-	bun_uri=$github_repo/releases/download/$1/bun-$target.zip
+	tag=$1
 fi
+release_base=$github_repo/releases/download/$tag
+zip_name=bun-$target.zip
+bun_uri=$release_base/$zip_name
 
 install_env=BUN_INSTALL
 bin_env=\$$install_env/bin
@@ -141,8 +164,22 @@ if [[ ! -d $bin_dir ]]; then
 		error "Failed to create install directory \"$bin_dir\""
 fi
 
-curl --fail --location --progress-bar --output "$exe.zip" "$bun_uri" ||
+curl --fail --location --progress-bar "${curl_https[@]}" --output "$exe.zip" "$bun_uri" ||
 	error "Failed to download bun from \"$bun_uri\""
+
+# Check the zip against the release's SHASUMS256.txt before unpacking it.
+sums=$(curl --fail --silent --show-error --location "${curl_https[@]}" "$release_base/SHASUMS256.txt") ||
+	error "Failed to download SHASUMS256.txt from \"$release_base\""
+expected=$(awk -v f="$zip_name" '$2 == f || $2 == "*" f { print $1; exit }' <<<"$sums")
+[[ $expected =~ ^[0-9a-f]{64}$ ]] ||
+	error "SHASUMS256.txt for $tag lists no checksum for $zip_name"
+actual=$("${sha256[@]}" "$exe.zip")
+actual=${actual%% *}
+if [[ $actual != "$expected" ]]; then
+	rm -f "$exe.zip"
+	error "Checksum mismatch for $zip_name: expected $expected, got $actual"
+fi
+info "Verified $zip_name ($tag) against SHASUMS256.txt"
 
 unzip -oqd "$bin_dir" "$exe.zip" ||
 	error 'Failed to extract bun'
