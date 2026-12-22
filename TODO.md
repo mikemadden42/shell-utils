@@ -3,12 +3,12 @@
 List of identified issues and improvements for the `shell-utils` project.
 
 ## Security & Robustness
-- [x] **Fix Insecure Temporary Directories**: ~~Replace fixed paths in `/tmp` with `mktemp` to prevent symlink attacks and collisions.~~ Done in `pkg-hist.bash` and `best-block.bash`.
+- [x] **Fix Insecure Temporary Directories**: ~~Replace fixed paths in `/tmp` with `mktemp` to prevent symlink attacks and collisions.~~ Done in `best-block.bash` (and `pkg-hist.bash`, since removed in favour of `deb-timeline.bash`).
 - [ ] **Improve Error Handling**: 
     - [ ] Add `set -euo pipefail` to Bash scripts where appropriate.
     - [ ] Add explicit checks for `cd`, `mkdir`, and critical command successes.
 - [ ] **Robust Globbing**: Two scripts still bite on unmatched globs (audit done; `add-hashes.sh`/`battery-status.bash`/`check-git.sh` are safe):
-    - [ ] `update-src.sh:3` — `for i in *; do ... cd "$i" || exit` bails on empty cwd and on the first regular file. Add `[ -d "$i" ] || continue` before the `cd`.
+    - [x] `update-src.sh:3` — ~~`for i in *; do ... cd "$i" || exit` bails on empty cwd and on the first regular file.~~ Now skips anything that is not a git repository and pulls with `git -C`.
     - [ ] `make-tarballs.bash:3` — `for dir in */; do` on an empty cwd produces a literal `*.tar.gz` file in `$HOME`. Add `[ -d "$dir" ] || continue` (and drop the bogus `.`/`..` check, since `*/` never matches them).
 
 ## Logic & Portability
@@ -16,10 +16,10 @@ List of identified issues and improvements for the `shell-utils` project.
 - [ ] **OS-Specific Labeling**: 
     - [ ] Update README to clearly categorize Linux-only vs. macOS-only scripts.
     - [ ] Add guard clauses in scripts to exit gracefully if run on the wrong OS (e.g., `[[ "$OSTYPE" == "linux-gnu"* ]]`).
-- [ ] **Hardcoded Paths**: Review scripts that write to `$HOME` (e.g., `ls-docker.sh`, `pkg-hist.bash`) and consider making output paths configurable via arguments or environment variables.
+- [ ] **Hardcoded Paths**: Review scripts that write to `$HOME` (e.g., `ls-docker.sh`, `ls-devtools.bash`) and consider making output paths configurable via arguments or environment variables.
 
 ## Maintenance & Style
 - [ ] **Standardize Extensions**: Decide on a consistent naming convention for `.sh` vs `.bash` or ensure extensions strictly match the shebang.
-- [ ] **Resolve `shellcheck` Suppressions**: Address the existing `# shellcheck disable` comments (e.g., the SC2045 suppressions in `pkg-hist.bash`).
+- [x] **Resolve `shellcheck` Suppressions**: ~~Address the existing `# shellcheck disable` comments.~~ The SC2045 ones went with `pkg-hist.bash`; the two left in `setup-docker.sh` (sourcing `/etc/os-release`, word-splitting a package list) are deliberate and commented.
 - [ ] **Shebang Consistency**: Ensure all scripts have appropriate and consistent shebangs (e.g., `#!/usr/bin/env bash` for better portability).
 
