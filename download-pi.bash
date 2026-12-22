@@ -65,8 +65,8 @@ sha256_of() {
 # which avoids the GitHub API and its unauthenticated rate limit.
 if [[ $VERSION_INPUT == latest ]]; then
 	echo "Resolving latest release from ${REPO_URL}..."
-	effective="$(curl -fsSL -o /dev/null -w '%{url_effective}' \
-		--connect-timeout 10 --max-time 30 "${REPO_URL}/releases/latest")"
+	effective="$(metadata_curl "${REPO_URL}/releases/latest" -fsSL -o /dev/null -w '%{url_effective}' \
+		--connect-timeout 10 --max-time 30)"
 	tag="${effective##*/tag/}"
 	if [[ $tag == "$effective" || -z $tag ]]; then
 		fail "could not resolve the latest tag from '${effective}'."
@@ -83,7 +83,7 @@ fi
 base="${REPO_URL}/releases/download/${tag}"
 
 echo "Fetching SHA256SUMS for ${tag}..."
-sums="$(curl -fsSL --connect-timeout 10 --max-time 30 "${base}/SHA256SUMS")" ||
+sums="$(metadata_curl "${base}/SHA256SUMS" -fsSL --connect-timeout 10 --max-time 30)" ||
 	fail "could not fetch SHA256SUMS for ${tag}."
 # curl 8.14 can exit 0 on an HTTP error when retrying; an empty body is that.
 [[ -n $sums ]] || fail "SHA256SUMS for ${tag} is empty or missing."
@@ -91,7 +91,7 @@ sums="$(curl -fsSL --connect-timeout 10 --max-time 30 "${base}/SHA256SUMS")" ||
 # GitHub's own digests, as "<name> <sha256>" lines. A cross-check only: the
 # mirror still runs, on SHA256SUMS alone, when the API is unavailable.
 github_digests=""
-if release="$(curl -fsSL --connect-timeout 10 --max-time 30 "${API_URL}/releases/tags/${tag}" 2>/dev/null)"; then
+if release="$(metadata_curl "${API_URL}/releases/tags/${tag}" -fsSL --connect-timeout 10 --max-time 30 2>/dev/null)"; then
 	github_digests="$(jq -r '.assets[]? | select(.digest? // "" | startswith("sha256:")) | "\(.name) \(.digest[7:])"' <<<"$release" 2>/dev/null || true)"
 fi
 if [[ -z $github_digests ]]; then

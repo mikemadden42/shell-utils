@@ -53,8 +53,8 @@ sha256_of() {
 # which avoids the GitHub API and its unauthenticated rate limit.
 if [[ $VERSION_INPUT == latest ]]; then
 	echo "Resolving latest release from ${REPO_URL}..."
-	effective="$(curl -fsSL -o /dev/null -w '%{url_effective}' \
-		--connect-timeout 10 --max-time 30 "${REPO_URL}/releases/latest")"
+	effective="$(metadata_curl "${REPO_URL}/releases/latest" -fsSL -o /dev/null -w '%{url_effective}' \
+		--connect-timeout 10 --max-time 30)"
 	tag="${effective##*/tag/}"
 	if [[ $tag == "$effective" || -z $tag ]]; then
 		echo "Error: could not resolve the latest tag from '${effective}'." >&2
@@ -80,7 +80,7 @@ trap 'cleanup_mirror_stage "$stage_dir"' EXIT
 lock_mirror "$stage_dir"
 
 echo "Fetching SHA256SUMS.txt for ${tag}..."
-curl -fsSL --connect-timeout 10 --max-time 30 "${base}/SHA256SUMS.txt" -o "$stage_dir/.upstream-sums"
+metadata_curl "${base}/SHA256SUMS.txt" -fsSL --connect-timeout 10 --max-time 30 -o "$stage_dir/.upstream-sums"
 [[ -s "$stage_dir/.upstream-sums" ]] || {
 	echo "Error: SHA256SUMS.txt is empty or missing." >&2
 	exit 1

@@ -56,9 +56,18 @@ or changed artifacts afresh; verified files are reused.
 
 The mirror scripts share publication helpers in `mirror-common.bash` and
 `MirrorPublish.pm`. Keep the helper alongside the scripts when copying them.
-Runs against the same output directory use a `.mirror-lock` symlink to prevent
-concurrent updates. If publication is interrupted and recovery files remain,
-the lock and staging directory are retained for recovery.
+Runs against the same output directory hold an advisory lock on
+`.mirror-guard` (Bash needs `flock` or Perl for this). The guard file remains
+in place so concurrent runs lock the same inode. The OS releases abandoned
+locks automatically, and the next run removes abandoned staging files when
+publication was never started. If publication was interrupted and recovery
+files remain, the `.mirror-lock` symlink and staging directory are retained
+for recovery. An existing lock from an older version without a guard marker
+requires checking that the older run has stopped before removing its symlink.
+
+Remote release metadata and its redirects require HTTPS. Downloaders that
+support plaintext local mirrors allow direct HTTP requests to localhost,
+127.0.0.1, or ::1, with redirects restricted to HTTPS.
 
 ## Codex CLI
 

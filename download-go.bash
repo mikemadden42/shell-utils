@@ -112,7 +112,7 @@ size_of() {
 # release, for a pinned version.
 if [[ -z $version_input ]]; then
 	echo "Fetching the release index..."
-	index="$(curl -fsSL --connect-timeout 10 --max-time 60 "$INDEX_URL")" ||
+	index="$(metadata_curl "$INDEX_URL" -fsSL --connect-timeout 10 --max-time 60)" ||
 		fail "could not fetch ${INDEX_URL}."
 	version="$(jq -r '[.[] | select(.stable)][0].version // empty' <<<"$index")"
 	[[ -n $version ]] || fail "the release index lists no stable release."
@@ -123,7 +123,7 @@ else
 		fail "invalid version '${version_input}'."
 	fi
 	echo "Fetching the full release index..."
-	index="$(curl -fsSL --connect-timeout 10 --max-time 60 "${INDEX_URL}&include=all")" ||
+	index="$(metadata_curl "${INDEX_URL}&include=all" -fsSL --connect-timeout 10 --max-time 60)" ||
 		fail "could not fetch the full release index."
 fi
 

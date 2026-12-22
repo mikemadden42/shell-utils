@@ -60,7 +60,7 @@ else
 fi
 
 echo "Fetching release metadata (${version})..."
-metadata="$(curl -fsSL --connect-timeout 10 --max-time 30 "$metadata_url")"
+metadata="$(metadata_curl "$metadata_url" -fsSL --connect-timeout 10 --max-time 30)"
 
 # tag_name looks like rust-v0.147.0; the release version is the part after it.
 tag="$(jq -r '.tag_name // empty' <<<"$metadata")"

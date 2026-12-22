@@ -142,7 +142,7 @@ plats=() urls=() digests=() sizes=() files=()
 echo "Fetching manifests from ${BASE_URL}..."
 for platform in "${PLATFORMS[@]}"; do
 	manifest_url="$BASE_URL/manifest/latest-${platform}.yml"
-	if ! response="$(curl -sSL --connect-timeout 10 --max-time 30 --write-out $'\n%{http_code}' --url "$manifest_url")"; then
+	if ! response="$(metadata_curl "$manifest_url" -sSL --connect-timeout 10 --max-time 30 --write-out $'\n%{http_code}')"; then
 		echo "Error: could not fetch manifest for ${platform}." >&2
 		exit 1
 	fi

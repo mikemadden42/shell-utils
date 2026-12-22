@@ -7,7 +7,7 @@ use File::Path qw(make_path);
 use File::Temp ();
 use FindBin qw($RealBin);
 use lib $RealBin;
-use MirrorPublish qw(check_mirror_names lock_mirror publish_mirror);
+use MirrorPublish qw(check_mirror_names lock_mirror publish_mirror metadata_request);
 use HTTP::Tiny;
 use JSON::PP;
 use Time::Local qw(timegm);
@@ -43,9 +43,9 @@ my ( $can_ssl, $ssl_reason ) = HTTP::Tiny->can_ssl;
 fail("HTTPS support unavailable: $ssl_reason") if !$can_ssl;
 
 # HTTP::Tiny has a single inactivity timeout rather than curl's separate
-# connect and total limits. Metadata requests follow redirects like curl -L;
-# archive downloads follow them by hand so each hop can be held to HTTPS.
-my $api = HTTP::Tiny->new( timeout => 30, verify_SSL => 1 );
+# connect and total limits. Follow redirects by hand to prevent HTTPS
+# downgrades, including with older HTTP::Tiny versions.
+my $api = HTTP::Tiny->new( timeout => 30, verify_SSL => 1, max_redirect => 0 );
 my $dl  = HTTP::Tiny->new(
     timeout      => 30,
     verify_SSL   => 1,
@@ -74,7 +74,7 @@ sub describe {
 
 sub get_text {
     my ($url) = @_;
-    my $res = $api->get($url);
+    my $res = metadata_request( $api, 'GET', $url );
     fail( "could not fetch $url: " . describe($res) ) if !$res->{success};
     return $res->{content};
 }

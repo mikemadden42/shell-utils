@@ -79,7 +79,7 @@ VERSION=""
 plats=() urls=() digests=() files=()
 echo "Querying the update API at ${BASE_URL}..."
 for platform in "${PLATFORMS[@]}"; do
-	if ! response="$(curl -sSL --connect-timeout 10 --max-time 30 --write-out $'\n%{http_code}' --url "$BASE_URL/api/update/${platform}/stable/latest")"; then
+	if ! response="$(metadata_curl "$BASE_URL/api/update/${platform}/stable/latest" -sSL --connect-timeout 10 --max-time 30 --write-out $'\n%{http_code}')"; then
 		echo "Error: could not fetch update entry for ${platform}." >&2
 		exit 1
 	fi

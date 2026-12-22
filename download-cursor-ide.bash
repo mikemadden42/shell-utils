@@ -142,8 +142,8 @@ extension_of() {
 
 echo "Querying ${API_URL} (${TRACK})..."
 for platform in "${PLATFORMS[@]}"; do
-	if ! response="$(curl -sSL --connect-timeout 10 --max-time 30 --write-out $'\n%{http_code}' \
-		--url "${API_URL}?platform=${platform}&releaseTrack=${TRACK}")"; then
+	if ! response="$(metadata_curl "${API_URL}?platform=${platform}&releaseTrack=${TRACK}" \
+		-sSL --connect-timeout 10 --max-time 30 --write-out $'\n%{http_code}')"; then
 		fail "could not fetch download link for ${platform}."
 	fi
 	status="${response##*$'\n'}"

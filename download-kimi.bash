@@ -49,7 +49,7 @@ sha256_of() {
 version="${VERSION_INPUT#v}"
 if [[ $version == latest ]]; then
 	echo "Resolving latest version from ${BASE_URL}/latest..."
-	version="$(curl -fsSL --connect-timeout 10 --max-time 30 "${BASE_URL}/latest" | tr -d '[:space:]')"
+	version="$(metadata_curl "${BASE_URL}/latest" -fsSL --connect-timeout 10 --max-time 30 | tr -d '[:space:]')"
 	[[ -n $version ]] || {
 		echo "Error: could not resolve latest version." >&2
 		exit 1
@@ -61,7 +61,7 @@ if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]]; then
 fi
 
 echo "Fetching manifest for ${version}..."
-manifest="$(curl -fsSL --connect-timeout 10 --max-time 30 "${BINARY_BASE}/${version}/manifest.json")"
+manifest="$(metadata_curl "${BINARY_BASE}/${version}/manifest.json" -fsSL --connect-timeout 10 --max-time 30)"
 
 # The manifest carries the authoritative version; trust it for naming.
 VERSION="$(jq -r '.version // empty' <<<"$manifest")"

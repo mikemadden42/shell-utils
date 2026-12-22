@@ -52,7 +52,7 @@ sha256_of() {
 # Resolve the version path (the release directory name, e.g. v0.21.7).
 if [[ $VERSION_INPUT == latest ]]; then
 	echo "Resolving latest version from ${RELEASE_BASE}/latest/VERSION..."
-	version_path="$(curl -fsSL --connect-timeout 10 --max-time 30 "${RELEASE_BASE}/latest/VERSION" | tr -d '[:space:]')"
+	version_path="$(metadata_curl "${RELEASE_BASE}/latest/VERSION" -fsSL --connect-timeout 10 --max-time 30 | tr -d '[:space:]')"
 	[[ -n $version_path ]] || {
 		echo "Error: could not resolve latest version." >&2
 		exit 1
@@ -81,7 +81,7 @@ trap 'cleanup_mirror_stage "$stage_dir"' EXIT
 lock_mirror "$stage_dir"
 
 echo "Fetching SHA256SUMS for ${version_path}..."
-curl -fsSL --connect-timeout 10 --max-time 30 "${base}/SHA256SUMS" -o "$stage_dir/.upstream-sums"
+metadata_curl "${base}/SHA256SUMS" -fsSL --connect-timeout 10 --max-time 30 -o "$stage_dir/.upstream-sums"
 [[ -s "$stage_dir/.upstream-sums" ]] || {
 	echo "Error: SHA256SUMS is empty or missing." >&2
 	exit 1
