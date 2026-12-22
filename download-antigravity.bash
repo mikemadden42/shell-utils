@@ -85,7 +85,7 @@ for platform in "${PLATFORMS[@]}"; do
 		echo "  [${platform}] malformed manifest, skipping"
 		continue
 	fi
-	if [[ ! $ver =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+	if [[ ! $ver =~ ^[0-9]+\.[0-9]+\.[0-9]+([.+-][A-Za-z0-9._+-]+)?$ ]]; then
 		echo "Error: bad version '${ver}' for ${platform}." >&2
 		exit 1
 	fi

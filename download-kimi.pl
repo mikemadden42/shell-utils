@@ -235,7 +235,7 @@ fail("manifest for $version is not a JSON object.")
 # The manifest carries the authoritative version; trust it for naming.
 my $VERSION = text_of( $manifest->{version} );
 fail('manifest has no usable version.')
-    if $VERSION !~ /^[0-9]+\.[0-9]+\.[0-9]+/;
+    if $VERSION !~ /^[0-9]+\.[0-9]+\.[0-9]+(?:[.+-][A-Za-z0-9._+-]+)?\z/;
 
 my $entries = $manifest->{platforms};
 fail('manifest lists no platforms.')
@@ -264,6 +264,9 @@ for my $platform ( sort keys %$entries ) {
         say "[$platform] no filename in manifest, skipping";
         next;
     }
+    fail("unsafe filename for $platform: $filename.")
+        if $filename !~ /^[A-Za-z0-9][A-Za-z0-9._+-]*\z/
+        || $filename eq $sums_file;
     fail("bad checksum for $platform.") if $checksum !~ /^[0-9a-f]{64}\z/;
 
     say "[$platform] $filename";

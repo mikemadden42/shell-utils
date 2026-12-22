@@ -100,6 +100,7 @@ plats=() urls=() sizes=() etags=() files=()
 
 add_artifact() {
 	local platform=$1 url=$2 ext=$3 headers size etag
+	[[ $ext =~ ^\.[A-Za-z0-9]+(\.[A-Za-z0-9]+)*$ ]] || fail "unsafe filename extension for ${platform}: ${ext}."
 	if [[ $url != https://* ]]; then
 		fail "refusing non-HTTPS URL for ${platform}: ${url}"
 	fi

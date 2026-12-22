@@ -138,6 +138,7 @@ bundles="$(awk -v q="'" '
 
 sizes=() digests=()
 for platform in "${platforms[@]}"; do
+	[[ $platform =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]] || fail "unsafe platform name ${platform}."
 	read -r size digest extra <<<"$(awk -v p="$platform" '$1 == p { print $2, $3 }' <<<"$bundles")"
 	if [[ ! ${size:-} =~ ^[1-9][0-9]*$ || ! ${digest:-} =~ ^[0-9a-f]{64}$ || -n ${extra:-} ]]; then
 		fail "bad bundle entry for ${platform}."

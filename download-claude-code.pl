@@ -267,6 +267,9 @@ for my $platform (@platforms) {
         if $binary eq ''
         || $digest !~ /^[0-9a-f]{64}\z/
         || $size   !~ /^[0-9]+\z/;
+    fail("unsafe platform or binary name for $platform.")
+        if $platform !~ /^[A-Za-z0-9][A-Za-z0-9._+-]*\z/
+        || $binary !~ /^[A-Za-z0-9][A-Za-z0-9._+-]*\z/;
 
     # Local names keep the platform in the filename; the manifest's binary name
     # only contributes its extension (claude vs claude.exe).

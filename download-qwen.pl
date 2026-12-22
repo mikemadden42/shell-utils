@@ -261,6 +261,10 @@ for my $line ( split /^/m, $listing ) {
     fail("malformed SHA256SUMS line for '$name'.")
         if $hash !~ /^[0-9a-f]{64}\z/;
 
+    fail("unsafe filename in SHA256SUMS: $name.")
+        if $name !~ /^[A-Za-z0-9][A-Za-z0-9._+-]*\z/
+        || $name eq 'SHA256SUMS';
+
     say "[$name]";
 
     # Skip only when the existing file already matches the advertised digest.
