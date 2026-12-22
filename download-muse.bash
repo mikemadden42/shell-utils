@@ -49,7 +49,7 @@ if [[ -z $manifest_url || $manifest_url != https://* ]]; then
 fi
 
 echo "Version ${VERSION}; fetching release manifest..."
-release_json="$("${fetch_json[@]}" "$manifest_url")"
+release_json="$("${fetch_json[@]}" --url "$manifest_url")"
 if [[ "$(jq -r '.checksum_algorithm' <<<"$release_json")" != sha256 ]]; then
 	echo "Error: release manifest is not sha256-checksummed." >&2
 	exit 1
@@ -75,6 +75,10 @@ sums_file="muse-${VERSION}-sha256sums.txt"
 for platform in "${platforms[@]}"; do
 	artifact="$(jq -c --arg p "$platform" '.artifacts[$p]' <<<"$release_json")"
 	url="$(jq -r '.url' <<<"$artifact")"
+	if [[ $url != https://* ]]; then
+		echo "Error: refusing non-HTTPS URL for ${platform}: ${url}" >&2
+		exit 1
+	fi
 	checksum="$(jq -r '.checksum' <<<"$artifact")"
 	size="$(jq -r '.size' <<<"$artifact")"
 	if [[ ! $checksum =~ ^[0-9a-f]{64}$ || ! $size =~ ^[1-9][0-9]*$ ]]; then
@@ -112,7 +116,7 @@ for platform in "${platforms[@]}"; do
 		--proto '=https' --proto-redir '=https' --tlsv1.2 --max-redirs 3 \
 		--retry 3 --retry-delay 2 --connect-timeout 15 \
 		--user-agent "$USER_AGENT" \
-		"$url" -o "$file"
+		--url "$url" -o "$file"
 
 	actual="$(sha256_of "$file")"
 	if [[ $actual != "$checksum" ]]; then

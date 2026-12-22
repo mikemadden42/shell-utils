@@ -90,7 +90,7 @@ done
 probe() {
 	curl -sS -r 0-0 -D - -o /dev/null \
 		--proto '=https' --proto-redir '=https' --tlsv1.2 --max-redirs 3 \
-		--connect-timeout 15 --max-time 60 "$1" 2>/dev/null | tr -d '\r'
+		--connect-timeout 15 --max-time 60 --url "$1" 2>/dev/null | tr -d '\r'
 }
 
 version=""
@@ -106,7 +106,7 @@ for target in "${targets[@]}"; do
 		"${API_BASE}/${target}/${CHANNEL}/redirect" 2>/dev/null || true)"
 
 	# The redirect path carries the release: .../releases/<platform>/<arch>/<version>/Claude-<build>.<ext>
-	if [[ $url =~ /releases/[a-z0-9]+/[a-z0-9]+/([0-9][0-9A-Za-z.-]*)/Claude-([0-9a-f]+)\.[a-z0-9]+$ ]]; then
+	if [[ $url == https://* && $url =~ /releases/[a-z0-9]+/[a-z0-9]+/([0-9][0-9A-Za-z.-]*)/Claude-([0-9a-f]+)\.[a-z0-9]+$ ]]; then
 		this_version="${BASH_REMATCH[1]}"
 		this_build="${BASH_REMATCH[2]}"
 		if [[ -z $version ]]; then
@@ -194,7 +194,7 @@ for target in "${targets[@]}"; do
 	curl -fL --progress-bar -C - -R \
 		--proto '=https' --proto-redir '=https' --tlsv1.2 --max-redirs 3 \
 		--retry 3 --retry-delay 2 --connect-timeout 15 \
-		"$url" -o "$file"
+		--url "$url" -o "$file"
 
 	actual_size="$(wc -c <"$file" | tr -dc '0-9')"
 	if [[ $actual_size != "$size" ]]; then

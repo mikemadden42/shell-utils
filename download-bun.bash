@@ -181,7 +181,7 @@ get_json() {
 
 	headers="${tmpdir}/headers"
 	body="${tmpdir}/body"
-	status="$(curl "${args[@]}" -D "$headers" -o "$body" -w '%{http_code}' "$url")" ||
+	status="$(curl "${args[@]}" -D "$headers" -o "$body" -w '%{http_code}' --url "$url")" ||
 		die "could not fetch ${url}"
 	if [[ $status != 2?? ]]; then
 		local hint=""
@@ -209,7 +209,7 @@ download() {
 	if ! curl -fL "${progress[@]}" \
 		--proto "$protos" --proto-redir "$protos" --max-redirs 5 \
 		--retry 3 --retry-delay 2 --connect-timeout 15 \
-		"$url" -o "$part"; then
+		--url "$url" -o "$part"; then
 		rm -f "$part"
 		die "download of ${url} failed"
 	fi
@@ -257,6 +257,7 @@ for target in "${targets[@]}"; do
 	[[ -n $asset ]] || die "release ${tag} has no ${name}"
 	url="$(jq -r '.browser_download_url' <<<"$asset")"
 	size="$(jq -r '.size' <<<"$asset")"
+	[[ $size =~ ^(0|[1-9][0-9]*)$ ]] || die "invalid size for ${name}"
 	digest="$(jq -r '.digest // ""' <<<"$asset")"
 	digest="${digest#sha256:}"
 
@@ -268,7 +269,7 @@ for target in "${targets[@]}"; do
 			sums_protos="$(allowed_protocols "$sums_url")" ||
 				die "refusing to download non-HTTPS URL ${sums_url}"
 			shasums="$(curl -fsSL --proto "$sums_protos" --proto-redir "$sums_protos" \
-				--connect-timeout 10 --max-time 30 "$sums_url")" ||
+				--connect-timeout 10 --max-time 30 --url "$sums_url")" ||
 				die "could not fetch ${sums_url}"
 		fi
 		digest="$(awk -v n="$name" '{ sub(/\r$/, "") }

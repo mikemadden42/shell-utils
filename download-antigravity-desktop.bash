@@ -156,6 +156,10 @@ for platform in "${PLATFORMS[@]}"; do
 	fi
 
 	while read -r url sha size; do
+		if [[ $url != https://* ]]; then
+			echo "Error: refusing non-HTTPS URL for ${platform}: ${url}" >&2
+			exit 1
+		fi
 		digest="$(base64_to_hex "$sha")"
 		if [[ ! $digest =~ ^[0-9a-f]{128}$ ]]; then
 			echo "Error: bad sha512 for ${platform}." >&2
@@ -207,7 +211,7 @@ for extra in "${EXTRAS[@]}"; do
 	file="antigravity-desktop-${VERSION}-${platform}.${name#*.}"
 	listed "$file" && continue
 	url="$release_url/$path"
-	if ! headers="$(curl -fsSIL --connect-timeout 10 --max-time 30 "$url" 2>/dev/null)"; then
+	if ! headers="$(curl -fsSIL --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 30 --url "$url" 2>/dev/null)"; then
 		echo "  [${platform}] ${name} unavailable, skipping"
 		continue
 	fi
@@ -262,7 +266,7 @@ for i in "${!files[@]}"; do
 	curl -fL --progress-bar -C - -R \
 		--proto '=https' --proto-redir '=https' --tlsv1.2 --max-redirs 3 \
 		--retry 3 --retry-delay 2 --connect-timeout 15 \
-		"$url" -o "$file"
+		--url "$url" -o "$file"
 
 	actual_size="$(size_of "$file")"
 	if [[ $actual_size != "$size" ]]; then

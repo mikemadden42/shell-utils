@@ -91,6 +91,10 @@ for target in "${targets[@]}"; do
 	asset="codex-package-${target}.tar.gz"
 	entry="$(jq -c --arg n "$asset" '.assets[] | select(.name == $n)' <<<"$metadata")"
 	url="$(jq -r '.browser_download_url' <<<"$entry")"
+	if [[ $url != https://* ]]; then
+		echo "Error: refusing non-HTTPS URL for ${asset}: ${url}" >&2
+		exit 1
+	fi
 	digest="$(jq -r '.digest' <<<"$entry")"
 	digest="${digest#sha256:}"
 	if [[ ! $digest =~ ^[0-9a-f]{64}$ ]]; then
@@ -110,7 +114,7 @@ for target in "${targets[@]}"; do
 	curl -fL --progress-bar -C - -R \
 		--proto '=https' --proto-redir '=https' --tlsv1.2 --max-redirs 3 \
 		--retry 3 --retry-delay 2 --connect-timeout 15 \
-		"$url" -o "$asset"
+		--url "$url" -o "$asset"
 
 	actual="$(sha256_of "$asset")"
 	if [[ $actual != "$digest" ]]; then
