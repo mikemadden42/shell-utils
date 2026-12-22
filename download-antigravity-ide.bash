@@ -145,7 +145,7 @@ for i in "${!files[@]}"; do
 	curl -fL --progress-bar -C - -R \
 		--proto '=https' --proto-redir '=https' --tlsv1.2 --max-redirs 3 \
 		--retry 3 --retry-delay 2 --connect-timeout 15 \
-		"$url" -o "$file"
+		--url "$url" -o "$file"
 	# curl 8.14 exits 0 when --retry meets an HTTP error it does not retry,
 	# leaving no file behind.
 	if [[ ! -f $file ]]; then

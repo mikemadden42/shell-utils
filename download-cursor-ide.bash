@@ -104,7 +104,7 @@ add_artifact() {
 	if [[ $url != https://* ]]; then
 		fail "refusing non-HTTPS URL for ${platform}: ${url}"
 	fi
-	headers="$(curl -fsSI --connect-timeout 10 --max-time 30 "$url" 2>/dev/null | tr -d '\r')" ||
+	headers="$(curl -fsSI --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 30 --url "$url" 2>/dev/null | tr -d '\r')" ||
 		fail "could not reach ${url}."
 	size="$(awk 'tolower($1) == "content-length:" { n = $2 } END { print n }' <<<"$headers")"
 	etag="$(awk 'tolower($1) == "etag:" { e = $2 } END { print e }' <<<"$headers" | tr -d '"')"
@@ -185,7 +185,7 @@ for i in "${!files[@]}"; do
 	curl -fL --progress-bar -C - -R \
 		--proto '=https' --proto-redir '=https' --tlsv1.2 --max-redirs 3 \
 		--retry 3 --retry-delay 2 --connect-timeout 15 \
-		"${urls[i]}" -o "$file"
+		--url "${urls[i]}" -o "$file"
 	# curl 8.14 exits 0 when --retry meets an HTTP error it does not retry,
 	# leaving no file behind.
 	[[ -f $file ]] || fail "download of ${file} failed."

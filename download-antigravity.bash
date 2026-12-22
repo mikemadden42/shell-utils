@@ -93,6 +93,10 @@ for platform in "${PLATFORMS[@]}"; do
 		echo "Error: bad sha512 for ${platform}." >&2
 		exit 1
 	fi
+	if [[ $url != https://* ]]; then
+		echo "Error: refusing non-HTTPS URL for ${platform}: ${url}" >&2
+		exit 1
+	fi
 	if [[ -z $VERSION ]]; then
 		VERSION="$ver"
 	elif [[ $ver != "$VERSION" ]]; then
@@ -142,7 +146,7 @@ for i in "${!files[@]}"; do
 	curl -fL --progress-bar -C - -R \
 		--proto '=https' --proto-redir '=https' --tlsv1.2 --max-redirs 3 \
 		--retry 3 --retry-delay 2 --connect-timeout 15 \
-		"$url" -o "$file"
+		--url "$url" -o "$file"
 
 	actual="$(sha512_of "$file")"
 	if [[ $actual != "$digest" ]]; then
