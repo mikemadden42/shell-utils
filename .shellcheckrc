@@ -1,0 +1,3 @@
+# Follow the "source mirror-common.bash" lines without needing shellcheck -x.
+external-sources=true
+source-path=SCRIPTDIR

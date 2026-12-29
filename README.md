@@ -413,6 +413,26 @@ pi moved from `badlogic/pi-mono` to `earendil-works/pi`, and the old npm package
 (`@mariozechner/pi-coding-agent`) stopped at 0.73.1. It needs `curl`, `jq` and
 a SHA256 tool, and honours `PI_VERSION` and `PI_REPO`.
 
+## Blood toolchain builds
+
+`download-blood.bash` mirrors every Blood programming language
+(<https://blood-lang.org>) toolchain build a GitHub release publishes, the
+`blood-<version>-<os>-<arch>` archives for Linux (x86_64 and arm64), macOS
+(arm64) and Windows (x86_64), into `blood-<version>/`, verifying each against
+the release's `SHA256SUMS.txt`:
+
+```bash
+./download-blood.bash           # latest
+./download-blood.bash 0.0.26    # a specific release
+```
+
+Like `download-pi.bash`, it resolves `latest` from where `/releases/latest`
+redirects, and makes one API call to check each `SHA256SUMS.txt` entry against
+the digest GitHub records for that asset, stopping if they disagree. The
+release's `UPGRADE.md`, `api-diff.txt` and `api-sigs.tar.gz` are not mirrored.
+It needs `curl`, `jq` and a SHA256 tool, and honours `BLOOD_VERSION` and
+`BLOOD_REPO`.
+
 ## Copilot CLI and Qwen Code archives
 
 `download-copilot.bash` mirrors every `copilot-*` standalone build a GitHub
