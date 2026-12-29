@@ -433,6 +433,26 @@ release's `UPGRADE.md`, `api-diff.txt` and `api-sigs.tar.gz` are not mirrored.
 It needs `curl`, `jq` and a SHA256 tool, and honours `BLOOD_VERSION` and
 `BLOOD_REPO`.
 
+## Goose language builds
+
+`download-goose.bash` mirrors every build a GitHub release of the Goose
+programming language (`aardappel/goose`, not Block's goose AI agent)
+publishes, the `goose-v<version>-<os>-<arch>` archives for Linux (x64), macOS
+(arm64 and x64) and Windows (x64), into `goose-<version>/`, verifying each
+SHA256:
+
+```bash
+./download-goose.bash            # latest
+./download-goose.bash 2026.4     # a specific release
+```
+
+It resolves `latest` from where `/releases/latest` redirects. Releases from
+v2026.5 on ship a `SHA256SUMS`, and each entry is checked against the digest
+GitHub records for that asset; when the API is unavailable it says so and relies
+on `SHA256SUMS` alone. Older releases have no `SHA256SUMS`, so it verifies
+against GitHub's digests, and then the API is required. It needs `curl`, `jq`
+and a SHA256 tool, and honours `GOOSE_VERSION` and `GOOSE_REPO`.
+
 ## Copilot CLI and Qwen Code archives
 
 `download-copilot.bash` mirrors every `copilot-*` standalone build a GitHub
