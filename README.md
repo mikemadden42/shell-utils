@@ -570,6 +570,34 @@ names and come from `dl.google.com/go`.
 It needs `curl`, `jq` and a SHA256 tool, and honours `GO_DL_INDEX_URL` and
 `GO_DOWNLOAD_BASE`.
 
+## Zig releases
+
+`download-zig.bash` mirrors a Zig release into `zig-<version>/`, each tarball
+with its minisign signature (`.minisig`), verified against the SHA256 and size
+in ziglang.org's `download/index.json`:
+
+```bash
+./download-zig.bash               # newest release, main platforms + source
+./download-zig.bash --all         # every tarball of the newest release
+./download-zig.bash 0.16.0        # a specific release
+./download-zig.bash master        # the latest development build
+```
+
+By default it takes the macOS, Linux and Windows builds for x86_64 and aarch64
+plus the source tarball; `--all` adds the BSDs, the other Linux and Windows
+architectures, and `zig-bootstrap`.
+
+As ziglang.org asks of automated downloads, files come from the community
+mirrors in `download/community-mirrors.txt`, tried in random order, with
+ziglang.org as the last resort. The index always comes from ziglang.org, so a
+mirror cannot change the SHA256 a file is held to, and a file that fails any
+check is fetched again from the next source. Each signature's `file:` field
+must name its tarball; when `minisign` is installed the signature is also
+verified against the Zig Software Foundation's public key.
+
+It needs `curl`, `jq` and a SHA256 tool (and optionally `minisign`), and
+honours `ZIG_INDEX_URL` and `ZIG_MIRRORS_URL`.
+
 ## Days since a date
 
 `diff-days.bash` prints the whole days between today and the date set in
